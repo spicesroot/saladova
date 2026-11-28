@@ -1,0 +1,1011 @@
+import 'dart:async';
+import 'dart:convert';
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+import 'admin_api_exception.dart';
+
+/// Centralized HTTP API client dedicated exclusively to the SALADOVA Admin portal.
+/// - Validates HTTP status codes on every request (`401`, `403`, `429`, `5xx`).
+/// - Performs single-flight refresh via `/auth/admin/refresh-token` on `401`.
+/// - Deduplicates concurrent identical `GET` requests.
+/// - Triggers [onSessionExpired] if Admin session cannot be refreshed or is revoked.
+class AdminApiClient {
+  final String baseUrl;
+  final http.Client _http;
+
+  String? _accessToken;
+  String? _refreshToken;
+  Future<bool>? _refreshFuture;
+  final Map<String, Future<Map<String, dynamic>>> _inFlightGets = {};
+
+  Future<void> Function(String accessToken, String refreshToken, Map<String, dynamic>? adminJson)?
+      onTokensRefreshed;
+  Future<void> Function()? onSessionExpired;
+
+  static String get defaultBaseUrl {
+    if (kIsWeb) return 'http://localhost:3000/api/v1';
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      return 'http://10.0.2.2:3000/api/v1';
+    }
+    return 'http://127.0.0.1:3000/api/v1';
+  }
+
+  AdminApiClient({String? baseUrl, http.Client? httpClient})
+      : baseUrl = baseUrl ?? defaultBaseUrl,
+        _http = httpClient ?? http.Client();
+
+  String? get accessToken => _accessToken;
+  String? get refreshToken => _refreshToken;
+  bool get hasAccessToken => _accessToken != null && _accessToken!.isNotEmpty;
+
+  void setTokens({String? accessToken, String? refreshToken}) {
+    _accessToken = accessToken;
+    _refreshToken = refreshToken;
+  }
+
+  void clearTokens() {
+    _accessToken = null;
+    _refreshToken = null;
+  }
+
+  Map<String, String> get _jsonHeaders => const {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+      };
+
+  Map<String, String> get _authHeaders => {
+        ..._jsonHeaders,
+        if (_accessToken != null && _accessToken!.isNotEmpty)
+          'Authorization': 'Bearer $_accessToken',
+      };
+
+  Map<String, dynamic> _decodeAndValidate(http.Response res) {
+    dynamic decoded;
+    try {
+      decoded = res.body.isEmpty ? <String, dynamic>{} : jsonDecode(res.body);
+    } catch (_) {
+      throw AdminApiException(
+        'Unexpected server response (${res.statusCode}).',
+        statusCode: res.statusCode,
+      );
+    }
+
+    final map = decoded is Map<String, dynamic>
+        ? decoded
+        : <String, dynamic>{'data': decoded};
+
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      final rawMsg = map['message'];
+      final message = rawMsg is List
+          ? rawMsg.map((e) => e.toString()).join(' ')
+          : (rawMsg?.toString() ?? _defaultStatusMessage(res.statusCode));
+      throw AdminApiException(message, statusCode: res.statusCode);
+    }
+    return map;
+  }
+
+  String _defaultStatusMessage(int code) {
+    return switch (code) {
+      401 => 'Admin session expired. Please sign in again.',
+      403 => 'Access denied. Your role does not permit this action.',
+      404 => 'Requested resource was not found.',
+      429 => 'Too many requests. Please wait before trying again.',
+      >= 500 => 'Server error ($code). Please try again shortly.',
+      _ => 'Request failed (HTTP $code).',
+    };
+  }
+
+  Future<bool> _tryRefreshAdminSession() {
+    final pending = _refreshFuture;
+    if (pending != null) return pending;
+
+    final rt = _refreshToken;
+    if (rt == null || rt.isEmpty) {
+      return Future.value(false);
+    }
+
+    final completer = Completer<bool>();
+    _refreshFuture = completer.future;
+
+    () async {
+      try {
+        final res = await _http.post(
+          Uri.parse('$baseUrl/auth/admin/refresh-token'),
+          headers: _jsonHeaders,
+          body: jsonEncode({'refreshToken': rt}),
+        );
+        if (res.statusCode < 200 || res.statusCode >= 300) {
+          clearTokens();
+          if (onSessionExpired != null) await onSessionExpired!();
+          completer.complete(false);
+          return;
+        }
+        final decoded = _decodeAndValidate(res);
+        final tokens = decoded['tokens'] as Map<String, dynamic>?;
+        final newAccess = (tokens?['accessToken'] ?? decoded['accessToken'])?.toString();
+        final newRefresh =
+            (tokens?['refreshToken'] ?? decoded['refreshToken'])?.toString() ?? rt;
+        if (newAccess == null || newAccess.isEmpty) {
+          clearTokens();
+          if (onSessionExpired != null) await onSessionExpired!();
+          completer.complete(false);
+          return;
+        }
+        setTokens(accessToken: newAccess, refreshToken: newRefresh);
+        if (onTokensRefreshed != null) {
+          await onTokensRefreshed!(
+            newAccess,
+            newRefresh,
+            decoded['admin'] as Map<String, dynamic>?,
+          );
+        }
+        completer.complete(true);
+      } catch (_) {
+        completer.complete(false);
+      } finally {
+        _refreshFuture = null;
+      }
+    }();
+
+    return completer.future;
+  }
+
+  Future<Map<String, dynamic>> _authorizedRequest(
+    Future<http.Response> Function() requestFn, {
+    bool retryOn401 = true,
+  }) async {
+    try {
+      var res = await requestFn();
+      if (res.statusCode == 401 && retryOn401) {
+        final refreshed = await _tryRefreshAdminSession();
+        if (refreshed) {
+          res = await requestFn();
+        } else if (onSessionExpired != null) {
+          clearTokens();
+          await onSessionExpired!();
+        }
+      }
+      return _decodeAndValidate(res);
+    } on AdminApiException {
+      rethrow;
+    } catch (e) {
+      throw AdminApiException(
+        'Network error communicating with backend: $e',
+        isNetworkError: true,
+      );
+    }
+  }
+
+  Future<Map<String, dynamic>> _authorizedGet(
+    String path, {
+    Map<String, String>? query,
+  }) {
+    final uri = Uri.parse('$baseUrl$path').replace(
+      queryParameters: (query == null || query.isEmpty) ? null : query,
+    );
+    final key = uri.toString();
+    final existing = _inFlightGets[key];
+    if (existing != null) return existing;
+
+    final future = _authorizedRequest(() => _http.get(uri, headers: _authHeaders))
+        .whenComplete(() {
+      _inFlightGets.remove(key);
+    });
+    _inFlightGets[key] = future;
+    return future;
+  }
+
+  // -------------------------------------------------------------
+  // AUTHENTICATION (Phone OTP ONLY)
+  // -------------------------------------------------------------
+
+  Future<Map<String, dynamic>> sendAdminOtp(String phone) async {
+    try {
+      final res = await _http.post(
+        Uri.parse('$baseUrl/auth/admin/send-otp'),
+        headers: _jsonHeaders,
+        body: jsonEncode({'phone': phone}),
+      );
+      return _decodeAndValidate(res);
+    } on AdminApiException {
+      rethrow;
+    } catch (e) {
+      throw AdminApiException('Unable to reach server: $e', isNetworkError: true);
+    }
+  }
+
+  Future<Map<String, dynamic>> verifyAdminOtp(String phone, String otp) async {
+    try {
+      final res = await _http.post(
+        Uri.parse('$baseUrl/auth/admin/verify-otp'),
+        headers: _jsonHeaders,
+        body: jsonEncode({'phone': phone, 'otp': otp}),
+      );
+      final data = _decodeAndValidate(res);
+      final tokens = data['tokens'] as Map<String, dynamic>?;
+      final access = tokens?['accessToken']?.toString();
+      final refresh = tokens?['refreshToken']?.toString();
+      if (access != null && access.isNotEmpty) {
+        setTokens(accessToken: access, refreshToken: refresh);
+      }
+      return data;
+    } on AdminApiException {
+      rethrow;
+    } catch (e) {
+      throw AdminApiException('Unable to verify OTP: $e', isNetworkError: true);
+    }
+  }
+
+  Future<Map<String, dynamic>> getAdminMe() => _authorizedGet('/auth/admin/me');
+
+  Future<void> logoutAdmin() async {
+    if (!hasAccessToken) return;
+    try {
+      await _authorizedRequest(
+        () => _http.post(
+          Uri.parse('$baseUrl/auth/admin/logout'),
+          headers: _authHeaders,
+          body: jsonEncode({}),
+        ),
+        retryOn401: false,
+      );
+    } finally {
+      clearTokens();
+    }
+  }
+
+  // -------------------------------------------------------------
+  // DASHBOARD & REPORTING
+  // -------------------------------------------------------------
+
+  Future<Map<String, dynamic>> getAdminDashboardMetrics() async {
+    final json = await _authorizedGet('/admin/dashboard/metrics');
+    return (json['data'] as Map<String, dynamic>?) ?? {};
+  }
+
+  Future<Map<String, dynamic>> getKitchenDashboard() async {
+    final json = await _authorizedGet('/admin/operations/kitchen/dashboard');
+    return (json['data'] as Map<String, dynamic>?) ?? {};
+  }
+
+  Future<Map<String, dynamic>> getInventoryValuation() async {
+    final json = await _authorizedGet('/admin/inventory/valuation');
+    return (json['data'] as Map<String, dynamic>?) ?? {};
+  }
+
+  Future<List<dynamic>> getLowStockAlerts() async {
+    final json = await _authorizedGet('/admin/inventory/alerts/low-stock');
+    return (json['data'] as List<dynamic>?) ?? [];
+  }
+
+  Future<Map<String, dynamic>> getDeliveryDashboard() async {
+    final json = await _authorizedGet('/admin/operations/delivery/dashboard');
+    return (json['data'] as Map<String, dynamic>?) ?? json;
+  }
+
+  Future<Map<String, dynamic>> getSubscriptionDashboard() async {
+    final json = await _authorizedGet('/admin/subscriptions/dashboard');
+    return (json['data'] as Map<String, dynamic>?) ?? {};
+  }
+
+  Future<Map<String, dynamic>> getSalesReports({String? range}) async {
+    final query = <String, String>{};
+    if (range != null && range.isNotEmpty) query['range'] = range;
+    final json = await _authorizedGet('/admin/reports/sales', query: query);
+    return (json['data'] as Map<String, dynamic>?) ?? {};
+  }
+
+  // -------------------------------------------------------------
+  // CUSTOMERS & ORDERS
+  // -------------------------------------------------------------
+
+  Future<List<dynamic>> getCustomers({String? search, String? status}) async {
+    final query = <String, String>{};
+    if (search != null && search.trim().isNotEmpty) query['search'] = search.trim();
+    if (status != null && status.trim().isNotEmpty) query['status'] = status.trim();
+    final json = await _authorizedGet('/admin/customers', query: query);
+    return (json['data']?['customers'] as List<dynamic>?) ?? [];
+  }
+
+  Future<Map<String, dynamic>> updateCustomerStatus(
+    String customerId,
+    String status,
+    String reason,
+  ) {
+    return _authorizedRequest(
+      () => _http.patch(
+        Uri.parse('$baseUrl/admin/customers/$customerId/status'),
+        headers: _authHeaders,
+        body: jsonEncode({'status': status, 'reason': reason}),
+      ),
+    );
+  }
+
+  Future<List<dynamic>> getOrders({String? search, String? status}) async {
+    final query = <String, String>{};
+    if (search != null && search.trim().isNotEmpty) query['search'] = search.trim();
+    if (status != null && status.trim().isNotEmpty) query['status'] = status.trim();
+    final json = await _authorizedGet('/admin/orders', query: query);
+    return (json['data']?['orders'] as List<dynamic>?) ?? [];
+  }
+
+  Future<Map<String, dynamic>> updateOrderStatus(
+    String orderId,
+    String status, {
+    String? notes,
+  }) {
+    return _authorizedRequest(
+      () => _http.patch(
+        Uri.parse('$baseUrl/admin/orders/$orderId/status'),
+        headers: _authHeaders,
+        body: jsonEncode({'status': status, if (notes != null) 'notes': notes}),
+      ),
+    );
+  }
+
+  // -------------------------------------------------------------
+  // KITCHEN, INVENTORY, PROCUREMENT & DELIVERY
+  // -------------------------------------------------------------
+
+  Future<Map<String, dynamic>> getKitchenQueue({String? date, String? slotId}) async {
+    final query = <String, String>{};
+    if (date != null) query['date'] = date;
+    if (slotId != null) query['slotId'] = slotId;
+    final json = await _authorizedGet('/admin/operations/kitchen/queue', query: query);
+    return (json['data'] as Map<String, dynamic>?) ?? json;
+  }
+
+  Future<List<dynamic>> getKitchenBatches({String? date}) async {
+    final query = <String, String>{};
+    if (date != null) query['date'] = date;
+    final json = await _authorizedGet('/admin/operations/kitchen/batches', query: query);
+    return (json['data'] as List<dynamic>?) ?? [];
+  }
+
+  Future<List<dynamic>> getDeliverySlots() async {
+    final json = await _authorizedGet('/delivery/slots');
+    return (json['data'] as List<dynamic>?) ?? [];
+  }
+
+  Future<Map<String, dynamic>> generateKitchenBatch(
+    String deliveryDate,
+    String deliverySlotId,
+  ) {
+    return _authorizedRequest(
+      () => _http.post(
+        Uri.parse('$baseUrl/admin/operations/kitchen/batches/generate'),
+        headers: _authHeaders,
+        body: jsonEncode({
+          'deliveryDate': deliveryDate,
+          'deliverySlotId': deliverySlotId,
+        }),
+      ),
+    );
+  }
+
+  Future<Map<String, dynamic>> updateBatchStatus(String batchId, String status) {
+    return _authorizedRequest(
+      () => _http.patch(
+        Uri.parse('$baseUrl/admin/operations/kitchen/batches/$batchId/status'),
+        headers: _authHeaders,
+        body: jsonEncode({'status': status}),
+      ),
+    );
+  }
+
+  Future<List<dynamic>> getInventoryItems({String? search, bool? lowStockOnly}) async {
+    final query = <String, String>{};
+    if (search != null && search.trim().isNotEmpty) query['search'] = search.trim();
+    if (lowStockOnly == true) query['lowStockOnly'] = 'true';
+    final json = await _authorizedGet('/admin/inventory/items', query: query);
+    return (json['data'] as List<dynamic>?) ?? [];
+  }
+
+  Future<Map<String, dynamic>> adjustInventoryStock(Map<String, dynamic> payload) {
+    return _authorizedRequest(
+      () => _http.post(
+        Uri.parse('$baseUrl/admin/inventory/adjust'),
+        headers: _authHeaders,
+        body: jsonEncode(payload),
+      ),
+    );
+  }
+
+  Future<List<dynamic>> getSuppliers() async {
+    final json = await _authorizedGet('/admin/operations/suppliers');
+    return (json['data'] as List<dynamic>?) ?? [];
+  }
+
+  Future<List<dynamic>> getPurchaseOrders() async {
+    final json = await _authorizedGet('/admin/operations/purchase-orders');
+    return (json['data'] as List<dynamic>?) ?? [];
+  }
+
+  Future<Map<String, dynamic>> createPurchaseOrder(Map<String, dynamic> payload) {
+    return _authorizedRequest(
+      () => _http.post(
+        Uri.parse('$baseUrl/admin/operations/purchase-orders'),
+        headers: _authHeaders,
+        body: jsonEncode(payload),
+      ),
+    );
+  }
+
+  Future<Map<String, dynamic>> approvePurchaseOrder(String id) {
+    return _authorizedRequest(
+      () => _http.patch(
+        Uri.parse('$baseUrl/admin/operations/purchase-orders/$id/approve'),
+        headers: _authHeaders,
+        body: jsonEncode({}),
+      ),
+    );
+  }
+
+  Future<Map<String, dynamic>> receivePurchaseOrderStock(
+    String id,
+    Map<String, dynamic> payload,
+  ) {
+    return _authorizedRequest(
+      () => _http.post(
+        Uri.parse('$baseUrl/admin/operations/purchase-orders/$id/receive'),
+        headers: _authHeaders,
+        body: jsonEncode(payload),
+      ),
+    );
+  }
+
+  Future<List<dynamic>> getDeliveryPersonnel() async {
+    final json = await _authorizedGet('/admin/operations/delivery/personnel');
+    return (json['data'] as List<dynamic>?) ?? [];
+  }
+
+  // -------------------------------------------------------------
+  // SUBSCRIPTIONS, NOTIFICATIONS & GOVERNANCE
+  // -------------------------------------------------------------
+
+  Future<List<dynamic>> getSubscriptions({String? status}) async {
+    final query = <String, String>{};
+    if (status != null && status.isNotEmpty) query['status'] = status;
+    final json = await _authorizedGet('/admin/subscriptions', query: query);
+    return (json['data'] as List<dynamic>?) ?? [];
+  }
+
+  Future<Map<String, dynamic>> activateSubscription(String subscriptionId) {
+    return _authorizedRequest(
+      () => _http.patch(
+        Uri.parse('$baseUrl/admin/subscriptions/$subscriptionId/activate'),
+        headers: _authHeaders,
+        body: jsonEncode({}),
+      ),
+    );
+  }
+
+  Future<List<dynamic>> getNotificationTemplates() async {
+    final json = await _authorizedGet('/admin/notifications/templates');
+    return (json['data'] as List<dynamic>?) ?? [];
+  }
+
+  Future<List<dynamic>> getNotificationLogs() async {
+    final json = await _authorizedGet('/admin/notifications/logs');
+    return (json['data'] as List<dynamic>?) ?? [];
+  }
+
+  Future<List<dynamic>> getRoles() async {
+    final json = await _authorizedGet('/admin/roles');
+    return (json['data'] as List<dynamic>?) ?? [];
+  }
+
+  Future<List<dynamic>> getAdminUsers() async {
+    final json = await _authorizedGet('/admin/users');
+    return (json['data'] as List<dynamic>?) ?? [];
+  }
+
+  Future<Map<String, dynamic>> createAdminUser({
+    required String phone,
+    required String fullName,
+    required String roleId,
+    String? email,
+  }) {
+    return _authorizedRequest(
+      () => _http.post(
+        Uri.parse('$baseUrl/admin/users'),
+        headers: _authHeaders,
+        body: jsonEncode({
+          'phone': phone,
+          'fullName': fullName,
+          'roleId': roleId,
+          if (email != null && email.trim().isNotEmpty) 'email': email.trim(),
+        }),
+      ),
+    );
+  }
+
+  Future<Map<String, dynamic>> updateAdminUserStatus(
+    String adminUserId,
+    bool isActive,
+  ) {
+    return _authorizedRequest(
+      () => _http.patch(
+        Uri.parse('$baseUrl/admin/users/$adminUserId/status'),
+        headers: _authHeaders,
+        body: jsonEncode({'isActive': isActive}),
+      ),
+    );
+  }
+
+  Future<List<dynamic>> getAuditLogs({int limit = 50, int offset = 0}) async {
+    final json = await _authorizedGet(
+      '/admin/audit-logs',
+      query: {'limit': '$limit', 'offset': '$offset'},
+    );
+    return (json['data']?['logs'] as List<dynamic>?) ?? [];
+  }
+
+  // =========================================================================
+  // PHASE 2A: UNIFIED CATALOGUE MANAGEMENT (CATEGORIES, PRODUCTS, PRICING)
+  // =========================================================================
+
+  Future<List<dynamic>> getAdminCategories({
+    String? search,
+    bool? isActive,
+  }) async {
+    final query = <String, String>{};
+    if (search != null && search.trim().isNotEmpty) {
+      query['search'] = search.trim();
+    }
+    if (isActive != null) {
+      query['isActive'] = isActive ? 'true' : 'false';
+    }
+    final json = await _authorizedGet(
+      '/admin/catalog/categories',
+      query: query.isEmpty ? null : query,
+    );
+    return (json['data'] as List<dynamic>?) ?? [];
+  }
+
+  Future<Map<String, dynamic>> createAdminCategory({
+    required String code,
+    required String name,
+    String? description,
+    String? imageUrl,
+    int? displayOrder,
+    bool isActive = true,
+  }) {
+    return _authorizedRequest(
+      () => _http.post(
+        Uri.parse('$baseUrl/admin/catalog/categories'),
+        headers: _authHeaders,
+        body: jsonEncode({
+          'code': code,
+          'name': name,
+          if (description != null) 'description': description,
+          if (imageUrl != null) 'imageUrl': imageUrl,
+          if (displayOrder != null) 'displayOrder': displayOrder,
+          'isActive': isActive,
+        }),
+      ),
+    );
+  }
+
+  Future<Map<String, dynamic>> updateAdminCategory(
+    String categoryId,
+    Map<String, dynamic> payload,
+  ) {
+    return _authorizedRequest(
+      () => _http.patch(
+        Uri.parse('$baseUrl/admin/catalog/categories/$categoryId'),
+        headers: _authHeaders,
+        body: jsonEncode(payload),
+      ),
+    );
+  }
+
+  Future<Map<String, dynamic>> updateAdminCategoryStatus(
+    String categoryId,
+    bool isActive,
+  ) {
+    return _authorizedRequest(
+      () => _http.patch(
+        Uri.parse('$baseUrl/admin/catalog/categories/$categoryId/status'),
+        headers: _authHeaders,
+        body: jsonEncode({'isActive': isActive}),
+      ),
+    );
+  }
+
+  Future<List<dynamic>> reorderAdminCategories(
+    List<Map<String, dynamic>> items,
+  ) async {
+    final json = await _authorizedRequest(
+      () => _http.patch(
+        Uri.parse('$baseUrl/admin/catalog/categories/reorder'),
+        headers: _authHeaders,
+        body: jsonEncode({'items': items}),
+      ),
+    );
+    return (json['data'] as List<dynamic>?) ?? [];
+  }
+
+  Future<Map<String, dynamic>> getAdminProducts({
+    String? search,
+    String? categoryId,
+    String? productType,
+    bool? isActive,
+    String? sortBy,
+    String? sortDir,
+    int page = 1,
+    int limit = 25,
+  }) async {
+    final query = <String, String>{
+      'page': '$page',
+      'limit': '$limit',
+    };
+    if (search != null && search.trim().isNotEmpty) {
+      query['search'] = search.trim();
+    }
+    if (categoryId != null && categoryId.isNotEmpty) {
+      query['categoryId'] = categoryId;
+    }
+    if (productType != null && productType.isNotEmpty) {
+      query['productType'] = productType;
+    }
+    if (isActive != null) {
+      query['isActive'] = isActive ? 'true' : 'false';
+    }
+    if (sortBy != null && sortBy.isNotEmpty) {
+      query['sortBy'] = sortBy;
+    }
+    if (sortDir != null && sortDir.isNotEmpty) {
+      query['sortDir'] = sortDir;
+    }
+    final json = await _authorizedGet('/admin/catalog/products', query: query);
+    return (json['data'] as Map<String, dynamic>?) ??
+        {'items': <dynamic>[], 'total': 0, 'page': 1, 'limit': limit, 'totalPages': 1};
+  }
+
+  Future<Map<String, dynamic>> getAdminProductDetail(String productId) async {
+    final json = await _authorizedGet('/admin/catalog/products/$productId');
+    return (json['data'] as Map<String, dynamic>?) ?? {};
+  }
+
+  Future<Map<String, dynamic>> createAdminProduct(
+    Map<String, dynamic> payload,
+  ) {
+    return _authorizedRequest(
+      () => _http.post(
+        Uri.parse('$baseUrl/admin/catalog/products'),
+        headers: _authHeaders,
+        body: jsonEncode(payload),
+      ),
+    );
+  }
+
+  Future<Map<String, dynamic>> updateAdminProduct(
+    String productId,
+    Map<String, dynamic> payload,
+  ) {
+    return _authorizedRequest(
+      () => _http.patch(
+        Uri.parse('$baseUrl/admin/catalog/products/$productId'),
+        headers: _authHeaders,
+        body: jsonEncode(payload),
+      ),
+    );
+  }
+
+  Future<Map<String, dynamic>> updateAdminProductStatus(
+    String productId,
+    bool isActive,
+  ) {
+    return _authorizedRequest(
+      () => _http.patch(
+        Uri.parse('$baseUrl/admin/catalog/products/$productId/status'),
+        headers: _authHeaders,
+        body: jsonEncode({'isActive': isActive}),
+      ),
+    );
+  }
+
+  Future<List<dynamic>> getAdminPricingCatalog({String? search}) async {
+    final query = <String, String>{};
+    if (search != null && search.trim().isNotEmpty) {
+      query['search'] = search.trim();
+    }
+    final json = await _authorizedGet(
+      '/admin/catalog/pricing-tiers',
+      query: query.isEmpty ? null : query,
+    );
+    return (json['data'] as List<dynamic>?) ?? [];
+  }
+
+  Future<Map<String, dynamic>> createPricingTier(
+    String productId, {
+    required int minQty,
+    int? maxQty,
+    required double unitPrice,
+  }) {
+    return _authorizedRequest(
+      () => _http.post(
+        Uri.parse('$baseUrl/admin/catalog/products/$productId/pricing-tiers'),
+        headers: _authHeaders,
+        body: jsonEncode({
+          'minQty': minQty,
+          'maxQty': maxQty,
+          'unitPrice': unitPrice,
+        }),
+      ),
+    );
+  }
+
+  Future<Map<String, dynamic>> updatePricingTier(
+    String tierId, {
+    required int minQty,
+    int? maxQty,
+    required double unitPrice,
+  }) {
+    return _authorizedRequest(
+      () => _http.patch(
+        Uri.parse('$baseUrl/admin/catalog/pricing-tiers/$tierId'),
+        headers: _authHeaders,
+        body: jsonEncode({
+          'minQty': minQty,
+          'maxQty': maxQty,
+          'unitPrice': unitPrice,
+        }),
+      ),
+    );
+  }
+
+  Future<Map<String, dynamic>> deletePricingTier(String tierId) {
+    return _authorizedRequest(
+      () => _http.delete(
+        Uri.parse('$baseUrl/admin/catalog/pricing-tiers/$tierId'),
+        headers: _authHeaders,
+      ),
+    );
+  }
+
+  Future<Map<String, dynamic>> getOrderDetail(String orderId) async {
+    final json = await _authorizedGet('/admin/orders/$orderId');
+    return (json['data'] as Map<String, dynamic>?) ?? {};
+  }
+
+  // =========================================================================
+  // PHASE 2B: BUILD YOUR OWN SALAD (BYOS) MANAGEMENT
+  // =========================================================================
+
+  Future<Map<String, dynamic>> getAdminByosOverview() async {
+    final json = await _authorizedGet('/admin/byos/overview');
+    return (json['data'] as Map<String, dynamic>?) ?? {};
+  }
+
+  Future<Map<String, dynamic>> getAdminByosSettings() async {
+    final json = await _authorizedGet('/admin/byos/settings');
+    return (json['data'] as Map<String, dynamic>?) ?? {};
+  }
+
+  Future<Map<String, dynamic>> updateAdminByosSettings({
+    required double baseSaladPrice,
+  }) {
+    return _authorizedRequest(
+      () => _http.patch(
+        Uri.parse('$baseUrl/admin/byos/settings'),
+        headers: _authHeaders,
+        body: jsonEncode({'baseSaladPrice': baseSaladPrice}),
+      ),
+    );
+  }
+
+  Future<List<dynamic>> getAdminByosCategories({
+    String? search,
+    bool? isActive,
+  }) async {
+    final query = <String, String>{};
+    if (search != null && search.trim().isNotEmpty) {
+      query['search'] = search.trim();
+    }
+    if (isActive != null) {
+      query['isActive'] = isActive ? 'true' : 'false';
+    }
+    final json = await _authorizedGet(
+      '/admin/byos/categories',
+      query: query.isEmpty ? null : query,
+    );
+    return (json['data'] as List<dynamic>?) ?? [];
+  }
+
+  Future<Map<String, dynamic>> createAdminByosCategory(
+    Map<String, dynamic> payload,
+  ) {
+    return _authorizedRequest(
+      () => _http.post(
+        Uri.parse('$baseUrl/admin/byos/categories'),
+        headers: _authHeaders,
+        body: jsonEncode(payload),
+      ),
+    );
+  }
+
+  Future<Map<String, dynamic>> updateAdminByosCategory(
+    String categoryId,
+    Map<String, dynamic> payload,
+  ) {
+    return _authorizedRequest(
+      () => _http.patch(
+        Uri.parse('$baseUrl/admin/byos/categories/$categoryId'),
+        headers: _authHeaders,
+        body: jsonEncode(payload),
+      ),
+    );
+  }
+
+  Future<Map<String, dynamic>> updateAdminByosCategoryStatus(
+    String categoryId,
+    bool isActive,
+  ) {
+    return _authorizedRequest(
+      () => _http.patch(
+        Uri.parse('$baseUrl/admin/byos/categories/$categoryId/status'),
+        headers: _authHeaders,
+        body: jsonEncode({'isActive': isActive}),
+      ),
+    );
+  }
+
+  Future<List<dynamic>> reorderAdminByosCategories(
+    List<Map<String, dynamic>> items,
+  ) async {
+    final json = await _authorizedRequest(
+      () => _http.patch(
+        Uri.parse('$baseUrl/admin/byos/categories/reorder'),
+        headers: _authHeaders,
+        body: jsonEncode({'items': items}),
+      ),
+    );
+    return (json['data'] as List<dynamic>?) ?? [];
+  }
+
+  Future<List<dynamic>> getAdminByosIngredients({
+    String? search,
+    String? categoryId,
+    bool? isActive,
+    bool? isInStock,
+  }) async {
+    final query = <String, String>{};
+    if (search != null && search.trim().isNotEmpty) {
+      query['search'] = search.trim();
+    }
+    if (categoryId != null && categoryId.isNotEmpty) {
+      query['categoryId'] = categoryId;
+    }
+    if (isActive != null) {
+      query['isActive'] = isActive ? 'true' : 'false';
+    }
+    if (isInStock != null) {
+      query['isInStock'] = isInStock ? 'true' : 'false';
+    }
+    final json = await _authorizedGet(
+      '/admin/byos/ingredients',
+      query: query.isEmpty ? null : query,
+    );
+    return (json['data'] as List<dynamic>?) ?? [];
+  }
+
+  Future<List<dynamic>> getByosInventoryItems() async {
+    final json = await _authorizedGet('/admin/byos/inventory-items');
+    return (json['data'] as List<dynamic>?) ?? [];
+  }
+
+  Future<Map<String, dynamic>> createAdminByosIngredient(
+    Map<String, dynamic> payload,
+  ) {
+    return _authorizedRequest(
+      () => _http.post(
+        Uri.parse('$baseUrl/admin/byos/ingredients'),
+        headers: _authHeaders,
+        body: jsonEncode(payload),
+      ),
+    );
+  }
+
+  Future<Map<String, dynamic>> updateAdminByosIngredient(
+    String ingredientId,
+    Map<String, dynamic> payload,
+  ) {
+    return _authorizedRequest(
+      () => _http.patch(
+        Uri.parse('$baseUrl/admin/byos/ingredients/$ingredientId'),
+        headers: _authHeaders,
+        body: jsonEncode(payload),
+      ),
+    );
+  }
+
+  Future<Map<String, dynamic>> updateAdminByosIngredientStatus(
+    String ingredientId,
+    bool isActive,
+  ) {
+    return _authorizedRequest(
+      () => _http.patch(
+        Uri.parse('$baseUrl/admin/byos/ingredients/$ingredientId/status'),
+        headers: _authHeaders,
+        body: jsonEncode({'isActive': isActive}),
+      ),
+    );
+  }
+
+  Future<Map<String, dynamic>> updateAdminByosIngredientStock(
+    String ingredientId,
+    bool isInStock,
+  ) {
+    return _authorizedRequest(
+      () => _http.patch(
+        Uri.parse('$baseUrl/admin/byos/ingredients/$ingredientId/stock'),
+        headers: _authHeaders,
+        body: jsonEncode({'isInStock': isInStock}),
+      ),
+    );
+  }
+
+  // =========================================================================
+  // PHASE 2C: SUPABASE MEDIA UPLOAD & WEBSITE BANNERS
+  // =========================================================================
+
+  Future<Map<String, dynamic>> getAdminMediaStatus() async {
+    final json = await _authorizedGet('/admin/media/status');
+    return (json['data'] as Map<String, dynamic>?) ?? {};
+  }
+
+  Future<Map<String, dynamic>> uploadAdminMedia({
+    required String folder,
+    required List<int> bytes,
+    required String filename,
+    String? replaceUrl,
+  }) {
+    return _authorizedRequest(() async {
+      final req = http.MultipartRequest(
+        'POST',
+        Uri.parse('$baseUrl/admin/media/upload'),
+      );
+      if (_accessToken != null && _accessToken!.isNotEmpty) {
+        req.headers['Authorization'] = 'Bearer $_accessToken';
+      }
+      req.fields['folder'] = folder;
+      if (replaceUrl != null && replaceUrl.trim().isNotEmpty) {
+        req.fields['replaceUrl'] = replaceUrl.trim();
+      }
+      req.files.add(
+        http.MultipartFile.fromBytes('file', bytes, filename: filename),
+      );
+      final streamed = await _http.send(req);
+      return http.Response.fromStream(streamed);
+    });
+  }
+
+  Future<Map<String, dynamic>> deleteAdminMedia(String urlOrPath) {
+    return _authorizedRequest(
+      () => _http.delete(
+        Uri.parse('$baseUrl/admin/media/object'),
+        headers: _authHeaders,
+        body: jsonEncode({'urlOrPath': urlOrPath}),
+      ),
+    );
+  }
+
+  Future<Map<String, dynamic>> getWebsiteBanners() async {
+    final json = await _authorizedGet('/admin/media/website-banners');
+    return (json['data'] as Map<String, dynamic>?) ?? {};
+  }
+
+  Future<Map<String, dynamic>> updateWebsiteBanners(
+    Map<String, String> payload,
+  ) {
+    return _authorizedRequest(
+      () => _http.patch(
+        Uri.parse('$baseUrl/admin/media/website-banners'),
+        headers: _authHeaders,
+        body: jsonEncode(payload),
+      ),
+    );
+  }
+}

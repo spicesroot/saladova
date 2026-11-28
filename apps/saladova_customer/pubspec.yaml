@@ -1,0 +1,60 @@
+name: saladova_customer
+description: SALADOVA Single Codebase Customer Application (Web, Android, iOS)
+version: 1.0.0
+publish_to: 'none'
+
+environment:
+  sdk: '>=3.0.0 <4.0.0'
+  flutter: ">=3.10.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_secure_storage: ^9.2.4
+  url_launcher: ^6.3.2
+  saladova_core:
+    path: ../../packages/saladova_core
+  saladova_design_system:
+    path: ../../packages/saladova_design_system
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^3.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/images/hero/
+    - assets/images/products/
+    - assets/images/spices_roots/
+    - assets/images/categories/
+    - assets/images/subscriptions/
+    - assets/images/empty_states/
+    - assets/images/logo/
+    - assets/images/ingredients/
+    - assets/fonts/
+    - assets/images/start/start-salad.jpg
+    - assets/images/start/start-wrap.jpg
+    - assets/images/start/start-smoothiejpg.jpg
+    - assets/images/start/start-natural.jpg
+    - assets/images/website/banner1.jpg
+    - assets/images/website/banner2.jpg
+    - assets/images/website/banner3.jpg
+    - assets/images/website/banner4.jpg
+
+  fonts:
+    - family: Poppins
+      fonts:
+        - asset: assets/fonts/Poppins-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/Poppins-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Poppins-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Poppins-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/Poppins-ExtraBold.ttf
+          weight: 800
+        - asset: assets/fonts/Poppins-Black.ttf
+          weight: 900

@@ -1,0 +1,161 @@
+import 'dart:convert';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import '../api/admin_api_client.dart';
+import 'admin_role.dart';
+import 'admin_user.dart';
+
+class AdminSessionController extends ChangeNotifier {
+  static const _accessKey = 'saladova_admin_access_token_v1';
+  static const _refreshKey = 'saladova_admin_refresh_token_v1';
+  static const _userKey = 'saladova_admin_user_v1';
+
+  final AdminApiClient apiClient;
+  final FlutterSecureStorage _storage;
+
+  bool _isBootstrapping = true;
+  AdminUser? _currentUser;
+  String? _sessionNotice;
+
+  AdminSessionController({
+    AdminApiClient? apiClient,
+    FlutterSecureStorage? storage,
+  })  : apiClient = apiClient ?? AdminApiClient(),
+        _storage = storage ?? const FlutterSecureStorage() {
+    this.apiClient.onTokensRefreshed = _handleTokensRefreshed;
+    this.apiClient.onSessionExpired = _handleSessionExpired;
+  }
+
+  bool get isBootstrapping => _isBootstrapping;
+  bool get isAuthenticated =>
+      _currentUser != null && _currentUser!.isActive && apiClient.hasAccessToken;
+  AdminUser? get currentUser => _currentUser;
+  AdminRoleType? get currentRole => _currentUser?.role;
+  String? get sessionNotice => _sessionNotice;
+
+  void clearSessionNotice() {
+    if (_sessionNotice != null) {
+      _sessionNotice = null;
+      notifyListeners();
+    }
+  }
+
+  Future<void> bootstrap({bool skipStorage = false}) async {
+    if (skipStorage) {
+      _isBootstrapping = false;
+      notifyListeners();
+      return;
+    }
+
+    _isBootstrapping = true;
+    notifyListeners();
+
+    try {
+      final access = await _storage.read(key: _accessKey);
+      final refresh = await _storage.read(key: _refreshKey);
+      final rawUser = await _storage.read(key: _userKey);
+
+      if (access == null || access.isEmpty) {
+        await _clearLocalSession();
+        return;
+      }
+
+      apiClient.setTokens(accessToken: access, refreshToken: refresh);
+      if (rawUser != null && rawUser.isNotEmpty) {
+        final decoded = jsonDecode(rawUser);
+        if (decoded is Map<String, dynamic>) {
+          _currentUser = AdminUser.fromJson(decoded);
+        }
+      }
+
+      // Validate live session & active admin status against backend
+      final me = await apiClient.getAdminMe();
+      final adminJson = me['admin'] as Map<String, dynamic>?;
+      if (adminJson == null) {
+        await _clearLocalSession();
+        return;
+      }
+      _currentUser = AdminUser.fromJson(adminJson);
+      await _storage.write(
+        key: _userKey,
+        value: jsonEncode(_currentUser!.toJson()),
+      );
+    } catch (_) {
+      await _clearLocalSession();
+    } finally {
+      _isBootstrapping = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> completeOtpSignIn(Map<String, dynamic> verifyResponse) async {
+    final tokens = verifyResponse['tokens'] as Map<String, dynamic>?;
+    final access = tokens?['accessToken']?.toString();
+    final refresh = tokens?['refreshToken']?.toString();
+    final adminJson = verifyResponse['admin'] as Map<String, dynamic>?;
+
+    if (access == null || access.isEmpty || adminJson == null) {
+      throw StateError('Invalid OTP verification response payload.');
+    }
+
+    _currentUser = AdminUser.fromJson(adminJson);
+    _sessionNotice = null;
+    apiClient.setTokens(accessToken: access, refreshToken: refresh);
+
+    await _storage.write(key: _accessKey, value: access);
+    if (refresh != null && refresh.isNotEmpty) {
+      await _storage.write(key: _refreshKey, value: refresh);
+    }
+    await _storage.write(
+      key: _userKey,
+      value: jsonEncode(_currentUser!.toJson()),
+    );
+    notifyListeners();
+  }
+
+  Future<void> logout() async {
+    try {
+      await apiClient.logoutAdmin();
+    } catch (_) {
+      // Clear local session regardless if server call fails
+    }
+    await _clearLocalSession();
+    notifyListeners();
+  }
+
+  Future<void> _handleTokensRefreshed(
+    String accessToken,
+    String refreshToken,
+    Map<String, dynamic>? adminJson,
+  ) async {
+    await _storage.write(key: _accessKey, value: accessToken);
+    await _storage.write(key: _refreshKey, value: refreshToken);
+    if (adminJson != null) {
+      _currentUser = AdminUser.fromJson(adminJson);
+      await _storage.write(
+        key: _userKey,
+        value: jsonEncode(_currentUser!.toJson()),
+      );
+      notifyListeners();
+    }
+  }
+
+  Future<void> _handleSessionExpired() async {
+    final wasSignedIn = _currentUser != null;
+    await _clearLocalSession();
+    if (wasSignedIn) {
+      _sessionNotice = 'Your Admin session expired or was revoked. Please sign in with OTP.';
+    }
+    notifyListeners();
+  }
+
+  Future<void> _clearLocalSession() async {
+    apiClient.clearTokens();
+    _currentUser = null;
+    await Future.wait([
+      _storage.delete(key: _accessKey),
+      _storage.delete(key: _refreshKey),
+      _storage.delete(key: _userKey),
+    ]);
+  }
+}

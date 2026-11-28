@@ -1,0 +1,16 @@
+{
+  "name": "saladova-workspace",
+  "version": "1.0.0",
+  "description": "SALADOVA Direct-to-Consumer Platform Workspace",
+  "author": "SALADOVA Engineering Team",
+  "private": true,
+  "workspaces": [
+    "backend"
+  ],
+  "scripts": {
+    "backend:install": "cd backend && npm install",
+    "backend:generate": "cd backend && npx prisma generate",
+    "backend:build": "cd backend && npm run build",
+    "backend:start": "cd backend && npm run start:dev"
+  }
+}
