@@ -21,7 +21,18 @@ class SaladovaApiClient {
   Future<void> Function(String accessToken, String refreshToken)? onTokensRefreshed;
   Future<void> Function()? onSessionExpired;
 
+  static const String _configuredBaseUrl = String.fromEnvironment(
+    'API_BASE_URL',
+    defaultValue: '',
+  );
+
   static String get defaultBaseUrl {
+    final configured = _configuredBaseUrl.trim();
+    if (configured.isNotEmpty) {
+      return configured.endsWith('/')
+          ? configured.substring(0, configured.length - 1)
+          : configured;
+    }
     if (kIsWeb) {
       return 'http://localhost:3000/api/v1';
     }
