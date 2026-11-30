@@ -130,8 +130,8 @@ class _WebsiteHeroCarouselState extends State<WebsiteHeroCarousel> {
               return Stack(
                 fit: StackFit.expand,
                 children: [
-                  Image.asset(
-                    slide.imagePath,
+                  SaladovaImage(
+                    path: slide.imagePath,
                     width: double.infinity,
                     height: double.infinity,
                     fit: BoxFit.cover,

@@ -162,8 +162,8 @@ class _UnifiedSubscriptionBannerState extends State<_UnifiedSubscriptionBanner> 
                     scale: imageHoverScale,
                     duration: const Duration(milliseconds: 360),
                     curve: Curves.easeOutCubic,
-                    child: Image.asset(
-                      widget.card.backgroundImagePath,
+                    child: SaladovaImage(
+                      path: widget.card.backgroundImagePath,
                       fit: BoxFit.cover,
                       alignment: isDesktop
                           ? const Alignment(0.35, -0.18)

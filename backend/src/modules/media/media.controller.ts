@@ -6,6 +6,8 @@ import {
   Param,
   Patch,
   Post,
+  Put,
+  Query,
   Req,
   Res,
   UploadedFile,
@@ -13,9 +15,23 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { IsOptional, IsString, MaxLength } from 'class-validator';
+import { Type } from 'class-transformer';
+import {
+  IsArray,
+  IsBoolean,
+  IsIn,
+  IsInt,
+  IsObject,
+  IsOptional,
+  IsString,
+  MaxLength,
+  Min,
+  ValidateNested,
+} from 'class-validator';
 import { AdminRbacGuard, Roles } from '../../common/guards/admin-rbac.guard';
 import {
+  HERO_BANNER_ACTION_TYPES,
+  HeroBannerActionType,
   MAX_MEDIA_SIZE_BYTES,
   MediaService,
   SALADOVA_MEDIA_BUCKET,
@@ -60,6 +76,92 @@ class UpdateWebsiteBannersDto {
   homepageStoryImageUrl?: string;
 }
 
+class HeroBannerSlideDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  id?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  slotKey?: string;
+
+  @IsString()
+  @MaxLength(1000)
+  imagePath!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  imageAlignment?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(140)
+  eyebrow?: string;
+
+  @IsString()
+  @MaxLength(200)
+  headline!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(400)
+  subline?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  ctaLabel?: string;
+
+  @IsOptional()
+  @IsIn([...HERO_BANNER_ACTION_TYPES])
+  actionType?: HeroBannerActionType;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  displayOrder?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  isVisible?: boolean;
+}
+
+class UpdateHeroBannersDto {
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => HeroBannerSlideDto)
+  desktop?: HeroBannerSlideDto[];
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => HeroBannerSlideDto)
+  mobile?: HeroBannerSlideDto[];
+}
+
+class UpdateWebsiteSectionsDto {
+  @IsOptional()
+  @IsObject()
+  favorites?: Record<string, unknown>;
+
+  @IsOptional()
+  @IsObject()
+  subscriptionBanner?: Record<string, unknown>;
+
+  @IsOptional()
+  @IsObject()
+  hotPicks?: Record<string, unknown>;
+
+  @IsOptional()
+  @IsObject()
+  naturalProducts?: Record<string, unknown>;
+}
+
 @Controller('api/v1/media')
 export class MediaController {
   constructor(private readonly mediaService: MediaService) {}
@@ -70,6 +172,18 @@ export class MediaController {
     return { success: true, data };
   }
 
+  @Get('hero-banners')
+  async getHeroBanners() {
+    const data = await this.mediaService.getHeroBanners(false);
+    return { success: true, data };
+  }
+
+  @Get('website-sections')
+  async getWebsiteSections() {
+    const data = await this.mediaService.getWebsiteSections();
+    return { success: true, data };
+  }
+
   @Get(`public/${SALADOVA_MEDIA_BUCKET}/:folder/:filename`)
   async servePublicLocalFallback(
     @Param('folder') folder: string,
@@ -77,6 +191,17 @@ export class MediaController {
     @Res() res: any,
   ) {
     const file = await this.mediaService.resolveLocalPublicFile(folder, filename);
+    res.setHeader('Content-Type', file.contentType);
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.send(file.buffer);
+  }
+
+  @Get('asset')
+  async serveBundledCustomerAsset(
+    @Query('path') assetPath: string,
+    @Res() res: any,
+  ) {
+    const file = await this.mediaService.resolveBundledCustomerAsset(assetPath);
     res.setHeader('Content-Type', file.contentType);
     res.setHeader('Cache-Control', 'public, max-age=86400');
     res.send(file.buffer);
@@ -135,6 +260,42 @@ export class AdminMediaController {
     @Req() req: any,
   ) {
     const data = await this.mediaService.updateWebsiteBanners(
+      dto,
+      req.adminUser.sub,
+    );
+    return { success: true, data };
+  }
+
+  @Get('hero-banners')
+  async getHeroBanners() {
+    const data = await this.mediaService.getHeroBanners(true);
+    return { success: true, data };
+  }
+
+  @Put('hero-banners')
+  async updateHeroBanners(
+    @Body() dto: UpdateHeroBannersDto,
+    @Req() req: any,
+  ) {
+    const data = await this.mediaService.updateHeroBanners(
+      dto,
+      req.adminUser.sub,
+    );
+    return { success: true, data };
+  }
+
+  @Get('website-sections')
+  async getWebsiteSections() {
+    const data = await this.mediaService.getWebsiteSections();
+    return { success: true, data };
+  }
+
+  @Put('website-sections')
+  async updateWebsiteSections(
+    @Body() dto: UpdateWebsiteSectionsDto,
+    @Req() req: any,
+  ) {
+    const data = await this.mediaService.updateWebsiteSections(
       dto,
       req.adminUser.sub,
     );

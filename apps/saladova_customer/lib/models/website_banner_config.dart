@@ -50,7 +50,7 @@ class WebsiteHeroBannerItem {
       id: (json['id'] ?? '').toString(),
       slotKey: (json['slotKey'] ?? 'website.hero.banner').toString(),
       imagePath: (json['imagePath'] ?? '').toString(),
-      imageAlignment: Alignment.center,
+      imageAlignment: _parseAlignment(json['imageAlignment']?.toString()),
       eyebrow: (json['eyebrow'] ?? '').toString(),
       headline: (json['headline'] ?? '').toString(),
       subline: (json['subline'] ?? '').toString(),
@@ -59,6 +59,17 @@ class WebsiteHeroBannerItem {
       displayOrder: (json['displayOrder'] as num?)?.toInt() ?? 0,
       isVisible: json['isVisible'] != false,
     );
+  }
+
+  static Alignment _parseAlignment(String? raw) {
+    if (raw == null || raw.isEmpty || raw == 'center') return Alignment.center;
+    final parts = raw.split(',');
+    if (parts.length == 2) {
+      final x = double.tryParse(parts[0].trim());
+      final y = double.tryParse(parts[1].trim());
+      if (x != null && y != null) return Alignment(x, y);
+    }
+    return Alignment.center;
   }
 }
 
@@ -112,6 +123,57 @@ class WebsiteHeroBanners {
       headline: '100% PURE &\nARTISANAL.',
       subline: 'Cold-pressed oils, craft vinegars & pure natural pantry staples.',
       ctaLabel: 'Shop Natural',
+      actionType: WebsiteHeroActionType.shopNaturalProducts,
+      displayOrder: 4,
+    ),
+  ];
+
+  static const List<WebsiteHeroBannerItem> mobileDefaults = [
+    WebsiteHeroBannerItem(
+      id: 'mobile-banner-1',
+      slotKey: 'mobile.hero.banner_1',
+      imagePath: 'assets/images/hero/104189.jpg',
+      imageAlignment: Alignment.center,
+      eyebrow: 'ORGANIC HYDRO FRESH • PURE WHITE CANVAS',
+      headline: 'EAT FRESH.\nLIVE BOLD.',
+      subline: 'Superfood salads & nutrient-dense bowls crafted daily.',
+      ctaLabel: 'Order Salads',
+      actionType: WebsiteHeroActionType.orderSalads,
+      displayOrder: 1,
+    ),
+    WebsiteHeroBannerItem(
+      id: 'mobile-banner-2',
+      slotKey: 'mobile.hero.banner_2',
+      imagePath: 'assets/images/hero/124383.jpg',
+      imageAlignment: Alignment.center,
+      eyebrow: 'ARTISANAL PROTEIN • 29.5G PROTEIN',
+      headline: 'FUEL YOUR\nBODY RIGHT.',
+      subline: '100% whole ingredients. Zero artificial compromises.',
+      ctaLabel: 'Order Now',
+      actionType: WebsiteHeroActionType.orderSalads,
+      displayOrder: 2,
+    ),
+    WebsiteHeroBannerItem(
+      id: 'mobile-banner-3',
+      slotKey: 'mobile.hero.banner_3',
+      imagePath: 'assets/images/hero/124435.jpg',
+      imageAlignment: Alignment.center,
+      eyebrow: 'HABIT-FORMING WELLNESS • PREPAID PLANS',
+      headline: 'CHEF-CRAFTED\nDAILY MEALS.',
+      subline: 'Prepaid healthy meal subscriptions delivered to your door.',
+      ctaLabel: 'Explore Plans',
+      actionType: WebsiteHeroActionType.exploreSubscriptions,
+      displayOrder: 3,
+    ),
+    WebsiteHeroBannerItem(
+      id: 'mobile-banner-4',
+      slotKey: 'mobile.hero.banner_4',
+      imagePath: 'assets/images/hero/87600.jpg',
+      imageAlignment: Alignment.center,
+      eyebrow: 'FROM OUR PARENT BRAND: SPICES ROOTS',
+      headline: 'FROM SOIL\nTO SPOON.',
+      subline: 'Single-origin living vinegars and artisanal natural pantry.',
+      ctaLabel: 'Shop Natural Products',
       actionType: WebsiteHeroActionType.shopNaturalProducts,
       displayOrder: 4,
     ),

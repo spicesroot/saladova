@@ -175,9 +175,13 @@ class _AdminImageUploadFieldState extends State<AdminImageUploadField> {
                 ),
                 child: _pendingFile != null
                     ? Image.memory(_pendingFile!.bytes, fit: BoxFit.cover)
-                    : currentUrl.startsWith('http')
+                    : (currentUrl.startsWith('http://') ||
+                            currentUrl.startsWith('https://') ||
+                            currentUrl.startsWith('assets/images/'))
                         ? Image.network(
-                            currentUrl,
+                            currentUrl.startsWith('assets/images/')
+                                ? '${widget.apiClient.baseUrl}/media/asset?path=${Uri.encodeComponent(currentUrl)}'
+                                : currentUrl,
                             fit: BoxFit.cover,
                             errorBuilder: (_, __, ___) => const Icon(
                               Icons.broken_image_outlined,

@@ -302,8 +302,8 @@ class _CircularFavoriteItemState extends State<_CircularFavoriteItem> {
                   ),
                   padding: const EdgeInsets.all(4),
                   child: ClipOval(
-                    child: Image.asset(
-                      widget.item.imagePath,
+                    child: SaladovaImage(
+                      path: widget.item.imagePath,
                       fit: BoxFit.cover,
                       alignment: Alignment.center,
                       width: double.infinity,

@@ -1019,4 +1019,67 @@ class AdminApiClient {
       ),
     );
   }
+
+  Future<Map<String, dynamic>> getHeroBanners() async {
+    final json = await _authorizedGet('/admin/media/hero-banners');
+    return (json['data'] as Map<String, dynamic>?) ?? {};
+  }
+
+  Future<Map<String, dynamic>> updateHeroBanners({
+    List<Map<String, dynamic>>? desktop,
+    List<Map<String, dynamic>>? mobile,
+  }) async {
+    final body = <String, dynamic>{};
+    if (desktop != null) body['desktop'] = desktop;
+    if (mobile != null) body['mobile'] = mobile;
+    final json = await _authorizedRequest(
+      () => _http.put(
+        Uri.parse('$baseUrl/admin/media/hero-banners'),
+        headers: _authHeaders,
+        body: jsonEncode(body),
+      ),
+    );
+    return (json['data'] as Map<String, dynamic>?) ?? {};
+  }
+
+  Future<Map<String, dynamic>> getWebsiteSections() async {
+    final json = await _authorizedGet('/admin/media/website-sections');
+    return (json['data'] as Map<String, dynamic>?) ?? {};
+  }
+
+  Future<Map<String, dynamic>> updateWebsiteSections(
+    Map<String, dynamic> payload,
+  ) async {
+    final json = await _authorizedRequest(
+      () => _http.put(
+        Uri.parse('$baseUrl/admin/media/website-sections'),
+        headers: _authHeaders,
+        body: jsonEncode(payload),
+      ),
+    );
+    return (json['data'] as Map<String, dynamic>?) ?? {};
+  }
+
+  Future<List<dynamic>> getCustomizationAddOns() async {
+    final json = await _authorizedGet('/admin/catalog/addons');
+    return (json['data'] as List<dynamic>?) ?? [];
+  }
+
+  Future<List<dynamic>> updateCustomizationAddOns(
+    List<Map<String, dynamic>> items,
+  ) async {
+    final json = await _authorizedRequest(
+      () => _http.put(
+        Uri.parse('$baseUrl/admin/catalog/addons'),
+        headers: _authHeaders,
+        body: jsonEncode({'items': items}),
+      ),
+    );
+    return (json['data'] as List<dynamic>?) ?? [];
+  }
+
+  Future<List<dynamic>> getCatalogInventoryItems() async {
+    final json = await _authorizedGet('/admin/catalog/inventory-items');
+    return (json['data'] as List<dynamic>?) ?? [];
+  }
 }

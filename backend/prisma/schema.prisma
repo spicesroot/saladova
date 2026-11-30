@@ -280,6 +280,23 @@ model Product {
   minQuantity     Decimal         @default(1.0) @map("min_quantity") @db.Decimal(10, 2)
   maxQuantity     Decimal         @default(10.0) @map("max_quantity") @db.Decimal(10, 2)
   quantityStep    Decimal         @default(1.0) @map("quantity_step") @db.Decimal(10, 2)
+  calories        Int?
+  protein         Decimal?        @db.Decimal(6, 2)
+  carbs           Decimal?        @db.Decimal(6, 2)
+  fats            Decimal?        @db.Decimal(6, 2)
+  fibre           Decimal?        @db.Decimal(6, 2)
+  totalWeightGrams Int?           @map("total_weight_grams")
+  isVeg           Boolean         @default(true) @map("is_veg")
+  isHighProtein   Boolean         @default(false) @map("is_high_protein")
+  isSpicy         Boolean         @default(false) @map("is_spicy")
+  isFeatured      Boolean         @default(false) @map("is_featured")
+  isCustomizable  Boolean         @default(true) @map("is_customizable")
+  tag             String?         @db.VarChar(80)
+  brand           String?         @db.VarChar(80)
+  shortDescription String?        @map("short_description") @db.Text
+  portionLabel    String?         @map("portion_label") @db.VarChar(60)
+  naturalCategory String?         @map("natural_category") @db.VarChar(40)
+  metadataJson    Json?           @map("metadata_json")
   isActive        Boolean         @default(true) @map("is_active")
   createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz
   updatedAt       DateTime        @updatedAt @map("updated_at") @db.Timestamptz

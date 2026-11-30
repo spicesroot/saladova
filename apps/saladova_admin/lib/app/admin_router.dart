@@ -10,11 +10,13 @@ import '../features/byos/screens/byos_ingredients_screen.dart';
 import '../features/byos/screens/byos_overview_screen.dart';
 import '../features/byos/screens/byos_settings_screen.dart';
 import '../features/catalog/screens/categories_screen.dart';
+import '../features/catalog/screens/customization_addons_screen.dart';
 import '../features/catalog/screens/pricing_screen.dart';
 import '../features/catalog/screens/product_detail_screen.dart';
 import '../features/catalog/screens/product_form_screen.dart';
 import '../features/catalog/screens/products_list_screen.dart';
 import '../features/catalog/screens/website_media_screen.dart';
+import '../features/catalog/screens/website_sections_screen.dart';
 import '../features/dashboard/screens/dashboard_screen.dart';
 import '../features/operations/screens/operations_screens.dart';
 import 'admin_shell.dart';
@@ -146,6 +148,26 @@ GoRouter buildAdminRouter({
             builder: (_, __) => ValueListenableBuilder<int>(
               valueListenable: refreshTrigger,
               builder: (_, token, __) => PricingScreen(
+                session: session,
+                refreshToken: token,
+              ),
+            ),
+          ),
+          GoRoute(
+            path: AdminNavSection.addons.routePath,
+            builder: (_, __) => ValueListenableBuilder<int>(
+              valueListenable: refreshTrigger,
+              builder: (_, token, __) => CustomizationAddOnsScreen(
+                session: session,
+                refreshToken: token,
+              ),
+            ),
+          ),
+          GoRoute(
+            path: AdminNavSection.websiteSections.routePath,
+            builder: (_, __) => ValueListenableBuilder<int>(
+              valueListenable: refreshTrigger,
+              builder: (_, token, __) => WebsiteSectionsScreen(
                 session: session,
                 refreshToken: token,
               ),

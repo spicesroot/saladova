@@ -320,6 +320,7 @@ class CatalogProduct {
   final String? shortDescription;
   final List<NaturalDetailSection> naturalSections;
   final List<NaturalPackSizeOption> packSizes;
+  final List<String> assignedAddOnIds;
 
   const CatalogProduct({
     required this.id,
@@ -351,6 +352,7 @@ class CatalogProduct {
     this.shortDescription,
     this.naturalSections = const [],
     this.packSizes = const [],
+    this.assignedAddOnIds = const [],
   });
 
   bool get isNaturalProduct =>
@@ -808,16 +810,133 @@ class CatalogProduct {
       allergens = ['100% Vegan', 'Gluten-Free', 'No Added Sugar'];
     }
 
-    final isVeg = !sku.contains('MEDITERRANEAN') && !sku.contains('CHICKEN') && !(json['name']?.toString().toLowerCase().contains('chicken') ?? false);
-    final isFeatured = sku == 'SALAD-AVOCADO-CRUNCH' || sku == 'SALAD-PANEER-PROTEIN' || sku == 'BOWL-SMOKED-TOFU-TERIYAKI';
-    final isCustomizable = catCode == 'SALADS' || catCode == 'READY_SALADS' || catCode == 'HEALTHY_BOWLS';
+    final isVeg = json['isVeg'] != null
+        ? json['isVeg'] == true
+        : (!sku.contains('MEDITERRANEAN') &&
+            !sku.contains('CHICKEN') &&
+            !(json['name']?.toString().toLowerCase().contains('chicken') ?? false));
+    final isFeatured = json['isFeatured'] != null
+        ? json['isFeatured'] == true
+        : (sku == 'SALAD-AVOCADO-CRUNCH' ||
+            sku == 'SALAD-PANEER-PROTEIN' ||
+            sku == 'BOWL-SMOKED-TOFU-TERIYAKI');
+    final isCustomizable = json['isCustomizable'] != null
+        ? json['isCustomizable'] == true
+        : (catCode == 'SALADS' ||
+            catCode == 'READY_SALADS' ||
+            catCode == 'HEALTHY_BOWLS' ||
+            catCode == 'SANDWICHES');
+
+    // Override hardcoded fallbacks with live Admin-managed DB values when present
+    final meta = json['metadataJson'] is Map<String, dynamic>
+        ? json['metadataJson'] as Map<String, dynamic>
+        : const <String, dynamic>{};
+
+    if (json['calories'] != null) {
+      calories = (json['calories'] as num).toInt();
+    }
+    if (json['protein'] != null) {
+      protein = double.tryParse(json['protein'].toString()) ?? protein;
+    }
+    if (json['carbs'] != null) {
+      carbs = double.tryParse(json['carbs'].toString()) ?? carbs;
+    }
+    if (json['fats'] != null) {
+      fats = double.tryParse(json['fats'].toString()) ?? fats;
+    }
+    if (json['fibre'] != null) {
+      fibre = double.tryParse(json['fibre'].toString()) ?? fibre;
+    }
+    if (json['totalWeightGrams'] != null) {
+      totalWeightGrams = (json['totalWeightGrams'] as num).toInt();
+    }
+    if (json['tag'] != null && json['tag'].toString().trim().isNotEmpty) {
+      tag = json['tag'].toString().trim();
+    }
+    if (json['brand'] != null && json['brand'].toString().trim().isNotEmpty) {
+      brand = json['brand'].toString().trim();
+    }
+    if (json['shortDescription'] != null &&
+        json['shortDescription'].toString().trim().isNotEmpty) {
+      shortDescription = json['shortDescription'].toString().trim();
+    }
+    final resolvedPortion = (json['portionLabel'] != null &&
+            json['portionLabel'].toString().trim().isNotEmpty)
+        ? json['portionLabel'].toString().trim()
+        : portion;
+    if (json['isSpicy'] != null) {
+      isSpicy = json['isSpicy'] == true;
+    }
+
+    final metaAllergens = meta['allergens'];
+    if (metaAllergens is List && metaAllergens.isNotEmpty) {
+      allergens = metaAllergens.map((e) => e.toString()).toList();
+    }
+
+    final metaBreakdown = meta['ingredientBreakdown'];
+    if (metaBreakdown is List && metaBreakdown.isNotEmpty) {
+      final parsedBreakdown = <ProductIngredientItem>[];
+      for (final raw in metaBreakdown) {
+        if (raw is Map<String, dynamic> && raw['isVisible'] != false) {
+          final name = (raw['name'] ?? '').toString().trim();
+          if (name.isEmpty) continue;
+          parsedBreakdown.add(
+            ProductIngredientItem(
+              name: name,
+              grams: (raw['grams'] as num?)?.toInt() ?? 0,
+              extraGrams: (raw['extraGrams'] as num?)?.toInt() ?? 0,
+              extraPrice: (raw['extraPrice'] as num?)?.toDouble() ?? 0.0,
+              imagePath: raw['imagePath']?.toString(),
+            ),
+          );
+        }
+      }
+      if (parsedBreakdown.isNotEmpty) {
+        ingredientBreakdown = parsedBreakdown;
+        ingredients = parsedBreakdown.map((e) => e.name).toList();
+      }
+    }
+
+    final metaPackSizes = meta['packSizes'];
+    final parsedPackSizes = (json['packSizes'] as List<dynamic>?)
+            ?.whereType<Map<String, dynamic>>()
+            .map(NaturalPackSizeOption.fromJson)
+            .toList() ??
+        (metaPackSizes is List
+            ? metaPackSizes
+                .whereType<Map<String, dynamic>>()
+                .map(NaturalPackSizeOption.fromJson)
+                .toList()
+            : const <NaturalPackSizeOption>[]);
+
+    final dbNaturalCategory = json['naturalCategory']?.toString().trim();
+    final resolvedNaturalCategory =
+        (dbNaturalCategory != null && dbNaturalCategory.isNotEmpty)
+            ? dbNaturalCategory
+            : ((isSpicesRoots ||
+                    catCode == 'SPICES_ROOTS' ||
+                    catCode == 'VINEGAR' ||
+                    catCode == 'SPICES' ||
+                    catCode == 'OIL' ||
+                    catCode == 'SAUCE')
+                ? (sku.contains('VINEGAR') || catCode == 'VINEGAR'
+                    ? 'VINEGARS'
+                    : (sku.contains('OIL') || catCode == 'OIL'
+                        ? 'OILS'
+                        : (catCode == 'SAUCE' ? 'SAUCE' : 'SPICES')))
+                : null);
+
+    final metaAssignedAddOns = meta['assignedAddOnIds'];
+    final parsedAssignedAddOnIds = metaAssignedAddOns is List
+        ? metaAssignedAddOns.map((e) => e.toString()).where((e) => e.isNotEmpty).toList()
+        : const <String>[];
 
     return CatalogProduct(
       id: json['id']?.toString() ?? '',
       name: json['name']?.toString() ?? '',
       category: catCode,
       price: price,
-      portion: portion,
+      portion: resolvedPortion,
       tag: tag,
       description: json['description']?.toString() ?? '',
       imagePath: img,
@@ -831,22 +950,21 @@ class CatalogProduct {
       ingredients: ingredients,
       allergens: allergens,
       isSpicesRoots: isSpicesRoots,
+      dressingPairing: meta['dressingPairing']?.toString() ??
+          'Spices Roots Prebiotic Vinaigrette',
       isVeg: isVeg,
-      isHighProtein: protein >= 25.0,
+      isHighProtein: json['isHighProtein'] != null
+          ? json['isHighProtein'] == true
+          : protein >= 25.0,
       isSpicy: isSpicy,
-      naturalCategory: (isSpicesRoots || catCode == 'SPICES_ROOTS' || catCode == 'VINEGAR' || catCode == 'SPICES')
-          ? (sku.contains('VINEGAR') || catCode == 'VINEGAR' ? 'VINEGARS' : (sku.contains('OIL') ? 'OILS' : 'SPICES'))
-          : null,
+      naturalCategory: resolvedNaturalCategory,
       isFeatured: isFeatured,
       isCustomizable: isCustomizable,
       brand: brand,
       shortDescription: shortDescription,
       naturalSections: naturalSections,
-      packSizes: (json['packSizes'] as List<dynamic>?)
-              ?.whereType<Map<String, dynamic>>()
-              .map(NaturalPackSizeOption.fromJson)
-              .toList() ??
-          const [],
+      packSizes: parsedPackSizes,
+      assignedAddOnIds: parsedAssignedAddOnIds,
     );
   }
 }

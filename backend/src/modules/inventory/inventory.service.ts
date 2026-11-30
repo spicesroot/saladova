@@ -309,6 +309,40 @@ export class InventoryService {
       },
     });
 
+    // Bidirectional sync: update matching inventoryItemId quantities in metadataJson.ingredientBreakdown
+    const meta = (product.metadataJson as Record<string, unknown> | null) ?? null;
+    if (meta && Array.isArray(meta.ingredientBreakdown)) {
+      const byInvId = new Map(
+        dto.ingredients.map((i) => [
+          i.inventoryItemId,
+          { grams: Number(i.quantityPerPortion), unit: i.unitOfMeasure },
+        ]),
+      );
+      let changed = false;
+      const updatedBreakdown = (
+        meta.ingredientBreakdown as Array<Record<string, unknown>>
+      ).map((row) => {
+        const invId = row.inventoryItemId?.toString();
+        if (invId && byInvId.has(invId)) {
+          changed = true;
+          const match = byInvId.get(invId)!;
+          return { ...row, grams: match.grams, unit: match.unit };
+        }
+        return row;
+      });
+      if (changed) {
+        await this.prisma.product.update({
+          where: { id: product.id },
+          data: {
+            metadataJson: {
+              ...meta,
+              ingredientBreakdown: updatedBreakdown,
+            } as Prisma.InputJsonValue,
+          },
+        });
+      }
+    }
+
     return recipe;
   }
 

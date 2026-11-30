@@ -7,6 +7,7 @@ import {
   IsInt,
   IsNotEmpty,
   IsNumber,
+  IsObject,
   IsOptional,
   IsPositive,
   IsString,
@@ -220,6 +221,91 @@ export class CreateProductDto {
   isActive?: boolean;
 
   @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  calories?: number | null;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  protein?: number | null;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  carbs?: number | null;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  fats?: number | null;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  fibre?: number | null;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  totalWeightGrams?: number | null;
+
+  @IsOptional()
+  @IsBoolean()
+  isVeg?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  isHighProtein?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  isSpicy?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  isFeatured?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  isCustomizable?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  tag?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  brand?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  shortDescription?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  portionLabel?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  naturalCategory?: string | null;
+
+  @IsOptional()
+  @IsObject()
+  metadataJson?: Record<string, unknown> | null;
+
+  @IsOptional()
   @IsArray()
   @ValidateNested({ each: true })
   @Type(() => PricingTierInputDto)
@@ -300,4 +386,146 @@ export class UpdateProductDto {
   @IsOptional()
   @IsBoolean()
   isActive?: boolean;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  calories?: number | null;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  protein?: number | null;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  carbs?: number | null;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  fats?: number | null;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  fibre?: number | null;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  totalWeightGrams?: number | null;
+
+  @IsOptional()
+  @IsBoolean()
+  isVeg?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  isHighProtein?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  isSpicy?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  isFeatured?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  isCustomizable?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  tag?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  brand?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  shortDescription?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  portionLabel?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  naturalCategory?: string | null;
+
+  @IsOptional()
+  @IsObject()
+  metadataJson?: Record<string, unknown> | null;
+}
+
+export class CustomizationAddOnDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  id?: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(120)
+  name!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(40)
+  categoryKey!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  websiteSubCategory?: string;
+
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  grams!: number;
+
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  price!: number;
+
+  @IsString()
+  @MaxLength(1000)
+  imagePath!: string;
+
+  @IsOptional()
+  @IsBoolean()
+  isVeg?: boolean;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  displayOrder?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  isActive?: boolean;
+}
+
+export class UpdateCustomizationAddOnsDto {
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => CustomizationAddOnDto)
+  items!: CustomizationAddOnDto[];
 }

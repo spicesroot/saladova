@@ -163,6 +163,8 @@ class _MainLayoutScreenState extends State<MainLayoutScreen>
   bool _isDeliveryEligible = true;
   String _deliveryEligibilityMessage = 'Delivery available for Fresh Food & Natural Products.';
 
+  List<WebsiteHeroBannerItem> _desktopHeroBanners = WebsiteHeroBanners.defaults;
+  List<WebsiteHeroBannerItem> _mobileHeroBanners = WebsiteHeroBanners.mobileDefaults;
   List<CatalogProduct> _catalogProducts = CatalogData.sampleProducts;
   List<CatalogCategory> _catalogCategories = const [
     CatalogCategory(
@@ -519,6 +521,35 @@ class _MainLayoutScreenState extends State<MainLayoutScreen>
         setState(() {
           _catalogProducts = prods.map((p) => CatalogProduct.fromApiJson(p as Map<String, dynamic>)).toList();
         });
+      }
+    } catch (_) {}
+
+    try {
+      final heroMap = await _apiClient.getHeroBanners();
+      final desktopRaw = heroMap['desktop'] as List<dynamic>?;
+      final mobileRaw = heroMap['mobile'] as List<dynamic>?;
+      final parsedDesktop = desktopRaw
+              ?.whereType<Map<String, dynamic>>()
+              .map(WebsiteHeroBannerItem.fromJson)
+              .toList() ??
+          const <WebsiteHeroBannerItem>[];
+      final parsedMobile = mobileRaw
+              ?.whereType<Map<String, dynamic>>()
+              .map(WebsiteHeroBannerItem.fromJson)
+              .toList() ??
+          const <WebsiteHeroBannerItem>[];
+      if (mounted && (parsedDesktop.isNotEmpty || parsedMobile.isNotEmpty)) {
+        setState(() {
+          if (parsedDesktop.isNotEmpty) _desktopHeroBanners = parsedDesktop;
+          if (parsedMobile.isNotEmpty) _mobileHeroBanners = parsedMobile;
+        });
+      }
+    } catch (_) {}
+
+    try {
+      final addons = await _apiClient.getCustomizationAddOns();
+      if (addons.isNotEmpty) {
+        ProductCustomizationSheet.setLiveAddOns(addons);
       }
     } catch (_) {}
 
@@ -2043,7 +2074,7 @@ class _MainLayoutScreenState extends State<MainLayoutScreen>
             DynamicVisibilityWrapper(
               componentKey: 'homepage.hero_banner',
               state: _heroBannerState,
-              child: _buildWebsiteHeroCarousel(),
+              child: _buildWebsiteHeroCarousel(isDesktop: isDesktop),
             )
           else if (isDesktop)
             DynamicVisibilityWrapper(
@@ -2063,31 +2094,39 @@ class _MainLayoutScreenState extends State<MainLayoutScreen>
 
           if (kIsWeb) ...[
             // Website-only centered Full-Screen Favorites showcase
-            WebsiteFavoritesSection(
-              key: _saladsForYouKey,
-              onSelectFreshFoodCategory: (catCode) {
-                switch (catCode.toUpperCase()) {
-                  case 'BEVERAGES':
-                    Navigator.of(context).pushNamed('/beverages');
-                    break;
-                  case 'SANDWICHES':
-                    Navigator.of(context).pushNamed('/sandwiches');
-                    break;
-                  default:
-                    Navigator.of(context).pushNamed('/salads');
-                    break;
-                }
-              },
-              onSelectByos: () =>
-                  Navigator.of(context).pushNamed('/build-your-own-salad'),
+            ListenableBuilder(
+              listenable: WebsiteAppStore.instance,
+              builder: (ctx, _) => WebsiteFavoritesSection(
+                key: _saladsForYouKey,
+                config: WebsiteAppStore.instance.favoritesConfig,
+                onSelectFreshFoodCategory: (catCode) {
+                  switch (catCode.toUpperCase()) {
+                    case 'BEVERAGES':
+                      Navigator.of(ctx).pushNamed('/beverages');
+                      break;
+                    case 'SANDWICHES':
+                      Navigator.of(ctx).pushNamed('/sandwiches');
+                      break;
+                    default:
+                      Navigator.of(ctx).pushNamed('/salads');
+                      break;
+                  }
+                },
+                onSelectByos: () =>
+                    Navigator.of(ctx).pushNamed('/build-your-own-salad'),
+              ),
             ),
 
             // Website-only combined two-card Subscription & Build Your Own Salad showcase
-            WebsiteCampaignCardsSection(
-              key: _subscriptionsSectionKey,
-              onNavigateRoute: (routeName) {
-                Navigator.of(context).pushNamed(routeName);
-              },
+            ListenableBuilder(
+              listenable: WebsiteAppStore.instance,
+              builder: (ctx, _) => WebsiteCampaignCardsSection(
+                key: _subscriptionsSectionKey,
+                config: WebsiteAppStore.instance.subscriptionBannerConfig,
+                onNavigateRoute: (routeName) {
+                  Navigator.of(ctx).pushNamed(routeName);
+                },
+              ),
             ),
 
             // Website-only Spacious Hot Picks Showcase
@@ -2097,6 +2136,7 @@ class _MainLayoutScreenState extends State<MainLayoutScreen>
                 final store = WebsiteAppStore.instance;
                 return WebsiteHotPicksSection(
                   key: _quickPicksKey,
+                  config: store.hotPicksConfig,
                   products: store.quickPickSalads,
                   onAddToCart: (p, qty) {
                     store.addProductToCart(p, qty);
@@ -2129,6 +2169,7 @@ class _MainLayoutScreenState extends State<MainLayoutScreen>
                   final store = WebsiteAppStore.instance;
                   return WebsiteNaturalProductsShowcase(
                     key: _popularNaturalProductsKey,
+                    config: store.naturalProductsConfig,
                     products: store.naturalProducts,
                     onSelectCategory: (code, _) {
                       final lower = code.toLowerCase();
@@ -2223,102 +2264,82 @@ class _MainLayoutScreenState extends State<MainLayoutScreen>
   // -------------------------------------------------------------
   // B1. WEBSITE FULL-WIDTH PHOTOGRAPHIC HERO CAROUSEL
   // -------------------------------------------------------------
-  Widget _buildWebsiteHeroCarousel() {
+  Widget _buildWebsiteHeroCarousel({required bool isDesktop}) {
+    final activeBanners = isDesktop ? _desktopHeroBanners : _mobileHeroBanners;
     return WebsiteHeroCarousel(
-      onBannerAction: (action) {
-        switch (action) {
-          case WebsiteHeroActionType.orderSalads:
-            Navigator.of(context).pushNamed('/salads');
-            break;
-          case WebsiteHeroActionType.orderBeverages:
-            Navigator.of(context).pushNamed('/beverages');
-            break;
-          case WebsiteHeroActionType.shopNaturalProducts:
-            _scrollToSection(_naturalProductsSectionKey);
-            break;
-          case WebsiteHeroActionType.buildYourOwnSalad:
-            Navigator.of(context).pushNamed('/build-your-own-salad');
-            break;
-          case WebsiteHeroActionType.exploreSubscriptions:
-            Navigator.of(context).pushNamed('/subscriptions');
-            break;
-        }
-      },
+      banners: activeBanners,
+      onBannerAction: _handleWebsiteHeroAction,
     );
+  }
+
+  void _handleWebsiteHeroAction(WebsiteHeroActionType action) {
+    if (kIsWeb) {
+      switch (action) {
+        case WebsiteHeroActionType.orderSalads:
+          Navigator.of(context).pushNamed('/salads');
+          break;
+        case WebsiteHeroActionType.orderBeverages:
+          Navigator.of(context).pushNamed('/beverages');
+          break;
+        case WebsiteHeroActionType.shopNaturalProducts:
+          _scrollToSection(_naturalProductsSectionKey);
+          break;
+        case WebsiteHeroActionType.buildYourOwnSalad:
+          Navigator.of(context).pushNamed('/build-your-own-salad');
+          break;
+        case WebsiteHeroActionType.exploreSubscriptions:
+          Navigator.of(context).pushNamed('/subscriptions');
+          break;
+      }
+      return;
+    }
+
+    switch (action) {
+      case WebsiteHeroActionType.orderSalads:
+        _navigateToSaladsCategory();
+        break;
+      case WebsiteHeroActionType.orderBeverages:
+        _navigateToFreshFoodCategory('BEVERAGES');
+        break;
+      case WebsiteHeroActionType.shopNaturalProducts:
+        _scrollToSection(_naturalProductsSectionKey);
+        break;
+      case WebsiteHeroActionType.buildYourOwnSalad:
+        _openByosStepper();
+        break;
+      case WebsiteHeroActionType.exploreSubscriptions:
+        _setBottomNavVisible(true);
+        setState(() {
+          _currentNavIndex = 2;
+          _inSubscriptionWorkflow = false;
+        });
+        break;
+    }
   }
 
   // -------------------------------------------------------------
   // B. HERO IMAGE CAROUSEL WIDGET
   // -------------------------------------------------------------
   Widget _buildHeroCarousel(bool isDesktop) {
-    final slides = [
-      _HeroSlideData(
-        tag: 'ORGANIC HYDRO FRESH • PURE WHITE CANVAS',
-        headline: 'Eat Fresh.\nLive Bold.',
-        description: 'Superfood salads, warm nutrient-dense bowls and 100% prepaid meal subscriptions tailored to your active wellness goals.',
-        imagePath: 'assets/images/hero/104189.jpg',
-        primaryCtaLabel: 'Order Salads',
-        onPrimaryCta: () => _navigateToSaladsCategory(),
-        secondaryCtaLabel: 'Build Your Own',
-        onSecondaryCta: _openByosStepper,
-        campaignHeadline: 'EAT FRESH.\nLIVE BOLD.',
-        campaignSubline: 'Superfood salads & nutrient-dense bowls crafted daily.',
-      ),
-      _HeroSlideData(
-        tag: 'ARTISANAL PROTEIN • 29.5G PROTEIN',
-        headline: 'Herb Grilled Paneer\nProtein Feast',
-        description: 'Golden grill-marked artisanal paneer, crunchy roasted walnuts, tender baby spinach, and ruby pomegranate with fresh lime infusion.',
-        imagePath: 'assets/images/hero/124383.jpg',
-        primaryCtaLabel: 'Order Now',
-        onPrimaryCta: () => _navigateToSaladsCategory(initialFilter: 'VEG'),
-        secondaryCtaLabel: 'View Details',
-        onSecondaryCta: () => _openProductDetail(CatalogData.sampleProducts[1]),
-        campaignHeadline: 'FUEL YOUR\nBODY RIGHT.',
-        campaignSubline: '100% whole ingredients. Zero artificial compromises.',
-      ),
-      _HeroSlideData(
-        tag: 'HABIT-FORMING WELLNESS • PREPAID PLANS',
-        headline: 'Chef-Crafted\nDaily Meals',
-        description: 'Prepaid chef-curated subscription meals delivered fresh to your desk or home every day.',
-        imagePath: 'assets/images/hero/124435.jpg',
-        primaryCtaLabel: 'Explore Plans',
-        onPrimaryCta: () {
-          _setBottomNavVisible(true);
-          setState(() {
-            _currentNavIndex = 2;
-            _inSubscriptionWorkflow = false;
-          });
-        },
-        secondaryCtaLabel: 'View Schedule',
-        onSecondaryCta: () {
-          _setBottomNavVisible(true);
-          setState(() {
-            _currentNavIndex = 2;
-            _inSubscriptionWorkflow = false;
-          });
-        },
-        campaignHeadline: 'CHEF-CRAFTED\nDAILY MEALS.',
-        campaignSubline: 'Prepaid healthy meal subscriptions delivered to your door.',
-      ),
-      _HeroSlideData(
-        tag: 'FROM OUR PARENT BRAND: SPICES ROOTS',
-        headline: 'Goodness Beyond\nThe Salad Bowl',
-        description: 'Single-origin raw coconut vinegars and low-GI coconut blossom sugar crafted in small batches without artificial additives.',
-        imagePath: 'assets/images/hero/87600.jpg',
-        primaryCtaLabel: 'Shop Natural Products',
-        onPrimaryCta: () => _scrollToSection(_naturalProductsSectionKey),
-        secondaryCtaLabel: 'Daily Subscriptions',
-        onSecondaryCta: () {
-          _setBottomNavVisible(true);
-          setState(() {
-            _currentNavIndex = 2;
-            _inSubscriptionWorkflow = false;
-          });
-        },
-        campaignHeadline: 'FROM SOIL\nTO SPOON.',
-        campaignSubline: 'Single-origin living vinegars and artisanal natural pantry.',
-      ),
-    ];
+    final visibleItems = _mobileHeroBanners.where((b) => b.isVisible).toList()
+      ..sort((a, b) => a.displayOrder.compareTo(b.displayOrder));
+    final sourceItems = visibleItems.isNotEmpty
+        ? visibleItems
+        : WebsiteHeroBanners.mobileDefaults;
+    final slides = sourceItems
+        .map(
+          (item) => _HeroSlideData(
+            tag: item.eyebrow,
+            headline: item.headline,
+            description: item.subline,
+            imagePath: item.imagePath,
+            primaryCtaLabel: item.ctaLabel,
+            onPrimaryCta: () => _handleWebsiteHeroAction(item.actionType),
+            campaignHeadline: item.headline,
+            campaignSubline: item.subline,
+          ),
+        )
+        .toList();
 
     if (isDesktop) {
       return Container(
@@ -2540,8 +2561,8 @@ class _MainLayoutScreenState extends State<MainLayoutScreen>
             padding: const EdgeInsets.all(AppSpacing.space4),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
-              child: SaladovaImage.asset(
-                slide.imagePath,
+              child: SaladovaImage(
+                path: slide.imagePath,
                 fit: BoxFit.cover,
                 width: double.infinity,
                 height: double.infinity,
@@ -2558,8 +2579,8 @@ class _MainLayoutScreenState extends State<MainLayoutScreen>
       fit: StackFit.expand,
       children: [
         // 1. High-quality food photography filling the entire hero space
-        SaladovaImage.asset(
-          slide.imagePath,
+        SaladovaImage(
+          path: slide.imagePath,
           fit: BoxFit.cover,
           width: double.infinity,
           height: double.infinity,

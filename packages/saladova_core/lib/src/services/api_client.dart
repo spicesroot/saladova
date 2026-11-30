@@ -236,6 +236,27 @@ class SaladovaApiClient {
     return jsonDecode(res.body) as Map<String, dynamic>;
   }
 
+  // Hero Banners (Desktop Website + Mobile Web/App)
+  Future<Map<String, dynamic>> getHeroBanners() async {
+    final res = await http.get(Uri.parse('$baseUrl/media/hero-banners'), headers: _headers);
+    final json = jsonDecode(res.body) as Map<String, dynamic>;
+    return (json['data'] as Map<String, dynamic>?) ?? <String, dynamic>{};
+  }
+
+  // Website Homepage Sections (Choose Your Favorites, Subscription Banner, Hot Picks, Natural Showcase)
+  Future<Map<String, dynamic>> getWebsiteSections() async {
+    final res = await http.get(Uri.parse('$baseUrl/media/website-sections'), headers: _headers);
+    final json = jsonDecode(res.body) as Map<String, dynamic>;
+    return (json['data'] as Map<String, dynamic>?) ?? <String, dynamic>{};
+  }
+
+  // Customize Your Salad Add-Ons
+  Future<List<dynamic>> getCustomizationAddOns() async {
+    final res = await http.get(Uri.parse('$baseUrl/catalog/addons'), headers: _headers);
+    final json = jsonDecode(res.body) as Map<String, dynamic>;
+    return (json['data'] as List<dynamic>?) ?? <dynamic>[];
+  }
+
   // Catalog
   Future<List<dynamic>> getCategories() async {
     final res = await http.get(Uri.parse('$baseUrl/catalog/categories'), headers: _headers);

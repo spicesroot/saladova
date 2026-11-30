@@ -7,6 +7,7 @@ import 'package:saladova_design_system/saladova_design_system.dart';
 import '../models/cart_item.dart';
 import '../models/catalog_item.dart';
 import '../models/website_section_config.dart';
+import '../screens/product_customization_sheet.dart';
 import 'customer_session_service.dart';
 
 /// Unified Website-only state store hydrating backend catalog, customer session,
@@ -61,6 +62,14 @@ class WebsiteAppStore extends ChangeNotifier {
   String? _privacyPolicy;
   String? _refundPolicy;
   WebsiteFooterConfig _footerConfig = WebsiteFooterConfig.defaults;
+  WebsiteFavoritesSectionConfig _favoritesConfig =
+      WebsiteFavoritesSectionConfig.defaults;
+  WebsiteCampaignCardsSectionConfig _subscriptionBannerConfig =
+      WebsiteCampaignCardsSectionConfig.defaults;
+  WebsiteHotPicksSectionConfig _hotPicksConfig =
+      WebsiteHotPicksSectionConfig.defaults;
+  WebsiteNaturalProductsSectionConfig _naturalProductsConfig =
+      WebsiteNaturalProductsSectionConfig.defaults;
 
   WebsiteAppStore._() {
     sessionManager.addListener(_onSessionChanged);
@@ -177,6 +186,12 @@ class WebsiteAppStore extends ChangeNotifier {
   String? get subscriptionsError => _subscriptionsError;
   bool get isCartOpen => _isCartOpen;
   bool get isAccountDrawerOpen => _isAccountDrawerOpen;
+  WebsiteFavoritesSectionConfig get favoritesConfig => _favoritesConfig;
+  WebsiteCampaignCardsSectionConfig get subscriptionBannerConfig =>
+      _subscriptionBannerConfig;
+  WebsiteHotPicksSectionConfig get hotPicksConfig => _hotPicksConfig;
+  WebsiteNaturalProductsSectionConfig get naturalProductsConfig =>
+      _naturalProductsConfig;
 
   void setCartOpen(bool open) {
     if (_isCartOpen == open) return;
@@ -444,6 +459,42 @@ class WebsiteAppStore extends ChangeNotifier {
           byId.putIfAbsent(sample.id, () => sample);
         }
         _products = byId.values.toList();
+      }
+    } catch (_) {}
+
+    try {
+      final sections = await apiClient.getWebsiteSections();
+      if (sections['favorites'] is Map<String, dynamic>) {
+        _favoritesConfig = WebsiteFavoritesSectionConfig.fromJson(
+          sections['favorites'] as Map<String, dynamic>,
+        );
+      }
+      if (sections['subscriptionBanner'] is Map<String, dynamic>) {
+        final card = WebsiteCampaignCardConfig.fromJson(
+          sections['subscriptionBanner'] as Map<String, dynamic>,
+        );
+        _subscriptionBannerConfig = WebsiteCampaignCardsSectionConfig(
+          cards: [card],
+          isVisible: card.isVisible,
+          displayOrder: card.displayOrder,
+        );
+      }
+      if (sections['hotPicks'] is Map<String, dynamic>) {
+        _hotPicksConfig = WebsiteHotPicksSectionConfig.fromJson(
+          sections['hotPicks'] as Map<String, dynamic>,
+        );
+      }
+      if (sections['naturalProducts'] is Map<String, dynamic>) {
+        _naturalProductsConfig = WebsiteNaturalProductsSectionConfig.fromJson(
+          sections['naturalProducts'] as Map<String, dynamic>,
+        );
+      }
+    } catch (_) {}
+
+    try {
+      final addons = await apiClient.getCustomizationAddOns();
+      if (addons.isNotEmpty) {
+        ProductCustomizationSheet.setLiveAddOns(addons);
       }
     } catch (_) {}
   }
