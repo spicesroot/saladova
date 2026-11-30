@@ -667,11 +667,12 @@ export class MediaService {
       throw new BadRequestException('Invalid bundled asset path.');
     }
     const relFromImages = clean.slice('assets/images/'.length);
-    const roots = [
-      path.resolve(process.cwd(), '..', 'apps', 'saladova_customer', 'assets', 'images'),
-      path.resolve(process.cwd(), 'apps', 'saladova_customer', 'assets', 'images'),
+    const localSegments = [
+      ['..', 'apps', 'saladova_customer', 'assets', 'images'],
+      ['apps', 'saladova_customer', 'assets', 'images'],
     ];
-    for (const root of roots) {
+    for (const segs of localSegments) {
+      const root = path.resolve(process.cwd(), ...segs);
       const candidate = path.resolve(root, relFromImages);
       if (!candidate.startsWith(root + path.sep)) continue;
       try {
