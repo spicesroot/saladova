@@ -10,6 +10,7 @@ class SaladovaImage extends StatelessWidget {
   final double? width;
   final double? height;
   final BoxFit fit;
+  final AlignmentGeometry alignment;
   final BorderRadius? borderRadius;
   final Widget? placeholder;
   final Widget? errorWidget;
@@ -21,6 +22,7 @@ class SaladovaImage extends StatelessWidget {
     this.width,
     this.height,
     this.fit = BoxFit.cover,
+    this.alignment = Alignment.center,
     this.borderRadius,
     this.placeholder,
     this.errorWidget,
@@ -34,6 +36,7 @@ class SaladovaImage extends StatelessWidget {
     this.width,
     this.height,
     this.fit = BoxFit.cover,
+    this.alignment = Alignment.center,
     this.borderRadius,
     this.placeholder,
     this.errorWidget,
@@ -47,6 +50,7 @@ class SaladovaImage extends StatelessWidget {
     this.width,
     this.height,
     this.fit = BoxFit.cover,
+    this.alignment = Alignment.center,
     this.borderRadius,
     this.placeholder,
     this.errorWidget,
@@ -63,6 +67,7 @@ class SaladovaImage extends StatelessWidget {
         width: width,
         height: height,
         fit: fit,
+        alignment: alignment,
         frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
           if (wasSynchronouslyLoaded || frame != null) {
             return child;
@@ -79,6 +84,7 @@ class SaladovaImage extends StatelessWidget {
         width: width,
         height: height,
         fit: fit,
+        alignment: alignment,
         frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
           if (wasSynchronouslyLoaded || frame != null) {
             return child;

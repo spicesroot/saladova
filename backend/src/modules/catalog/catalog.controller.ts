@@ -6,6 +6,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
   Req,
   UseGuards,
@@ -19,6 +20,7 @@ import {
   ReorderCategoriesDto,
   UpdateCatalogStatusDto,
   UpdateCategoryDto,
+  UpdateCustomizationAddOnsDto,
   UpdatePricingTierDto,
   UpdateProductDto,
 } from './catalog.dto';
@@ -53,6 +55,12 @@ export class CatalogController {
   async getProductById(@Param('id') id: string) {
     const product = await this.catalogService.getProductById(id);
     return { success: true, data: product };
+  }
+
+  @Get('addons')
+  async getPublicAddOns() {
+    const data = await this.catalogService.getCustomizationAddOns(false);
+    return { success: true, data };
   }
 
   @UseGuards(AdminRbacGuard)
@@ -250,5 +258,33 @@ export class AdminCatalogController {
       req.adminUser.sub,
     );
     return { success: true, data: result };
+  }
+
+  // =========================================================================
+  // CUSTOMIZE YOUR SALAD ADD-ONS
+  // =========================================================================
+
+  @Get('addons')
+  async getAdminAddOns() {
+    const data = await this.catalogService.getCustomizationAddOns(true);
+    return { success: true, data };
+  }
+
+  @Put('addons')
+  async updateAdminAddOns(
+    @Body() dto: UpdateCustomizationAddOnsDto,
+    @Req() req: any,
+  ) {
+    const data = await this.catalogService.updateCustomizationAddOns(
+      dto.items,
+      req.adminUser.sub,
+    );
+    return { success: true, data };
+  }
+
+  @Get('inventory-items')
+  async getInventoryItemsForRecipe() {
+    const data = await this.catalogService.getInventoryItemsForRecipe();
+    return { success: true, data };
   }
 }

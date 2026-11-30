@@ -356,12 +356,23 @@ class _WebsiteProductDetailPageState extends State<WebsiteProductDetailPage> {
     }
   }
 
+  List<CustomizationAddOnItem> get _effectiveAddOns =>
+      ProductCustomizationSheet.liveAddOns.isNotEmpty
+          ? ProductCustomizationSheet.liveAddOns
+          : _allAddOns;
+
   List<CustomizationAddOnItem> _availableAddOnsFor(CatalogProduct product) {
+    if (product.assignedAddOnIds.isNotEmpty) {
+      final assignedSet = product.assignedAddOnIds.toSet();
+      return _effectiveAddOns
+          .where((addon) => assignedSet.contains(addon.id))
+          .toList();
+    }
     final existing = <String>{
       ...product.ingredientBreakdown.map((i) => i.name.toLowerCase()),
       ...product.ingredients.map((i) => i.toLowerCase()),
     };
-    return _allAddOns.where((addon) {
+    return _effectiveAddOns.where((addon) {
       final low = addon.name.toLowerCase();
       return !existing.any((e) => e.contains(low) || low.contains(e));
     }).toList();
@@ -371,7 +382,7 @@ class _WebsiteProductDetailPageState extends State<WebsiteProductDetailPage> {
     double sum = 0;
     for (final entry in _addOnCounts.entries) {
       if (entry.value <= 0) continue;
-      final item = _allAddOns.where((a) => a.id == entry.key).firstOrNull;
+      final item = _effectiveAddOns.where((a) => a.id == entry.key).firstOrNull;
       if (item != null) sum += item.price * entry.value;
     }
     return sum;
@@ -409,7 +420,7 @@ class _WebsiteProductDetailPageState extends State<WebsiteProductDetailPage> {
         final addOnLabels = <String>[];
         double extraPrice = 0;
         for (final entry in extras) {
-          final item = _allAddOns.firstWhere((a) => a.id == entry.key);
+          final item = _effectiveAddOns.firstWhere((a) => a.id == entry.key);
           addOnLabels.add(
               entry.value > 1 ? '${entry.value}× ${item.name}' : item.name);
           extraPrice += item.price * entry.value;
@@ -923,8 +934,8 @@ class _WebsiteProductDetailPageState extends State<WebsiteProductDetailPage> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       ClipOval(
-                        child: SaladovaImage.asset(
-                          ing.displayImagePath,
+                        child: SaladovaImage(
+                          path: ing.displayImagePath,
                           width: 28,
                           height: 28,
                           fit: BoxFit.cover,
@@ -1102,9 +1113,10 @@ class _WebsiteProductDetailPageState extends State<WebsiteProductDetailPage> {
   ) {
     final displayedAddOns = _activeToppingCategory == 'ALL'
         ? availableAddOns
-        : availableAddOns
-            .where((a) => _subCategoryByAddOnId[a.id] == _activeToppingCategory)
-            .toList();
+        : availableAddOns.where((a) {
+            final sub = _subCategoryByAddOnId[a.id] ?? a.websiteSubCategory;
+            return sub == _activeToppingCategory;
+          }).toList();
 
     final categoryColumns = width >= 1024 ? 5 : (width >= 680 ? 3 : 2);
     final categoryRows = <List<_ToppingCategoryMeta>>[];

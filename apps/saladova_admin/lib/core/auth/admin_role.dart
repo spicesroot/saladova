@@ -22,8 +22,10 @@ enum AdminNavSection {
   products('/catalog/products', 'Products', 'PRODUCTS & CATALOG'),
   categories('/catalog/categories', 'Categories', 'PRODUCTS & CATALOG'),
   pricing('/catalog/pricing', 'Pricing', 'PRODUCTS & CATALOG'),
+  addons('/catalog/addons', 'Customize Your Salad', 'PRODUCTS & CATALOG'),
   byos('/catalog/byos', 'Build Your Own Salad', 'PRODUCTS & CATALOG'),
-  websiteMedia('/catalog/website-media', 'Website Banners', 'PRODUCTS & CATALOG'),
+  websiteMedia('/catalog/website-media', 'Hero Banners', 'WEBSITE CONTENT'),
+  websiteSections('/catalog/website-sections', 'Website Sections', 'WEBSITE CONTENT'),
   customers('/customers', 'Customer Directory', 'CUSTOMERS & SALES'),
   orders('/orders', 'Orders & Fulfilment', 'CUSTOMERS & SALES'),
   subscriptions('/subscriptions', 'Subscription Engine', 'CUSTOMERS & SALES'),
@@ -54,8 +56,10 @@ enum AdminNavSection {
       AdminNavSection.products ||
       AdminNavSection.categories ||
       AdminNavSection.pricing ||
+      AdminNavSection.addons ||
       AdminNavSection.byos ||
       AdminNavSection.websiteMedia ||
+      AdminNavSection.websiteSections ||
       AdminNavSection.subscriptions ||
       AdminNavSection.suppliers ||
       AdminNavSection.notifications ||

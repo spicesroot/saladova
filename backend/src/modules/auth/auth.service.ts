@@ -300,6 +300,36 @@ export class AuthService {
     return a.length === b.length && crypto.timingSafeEqual(a, b);
   }
 
+  /**
+   * Resolves the configured Preview-only Admin QA OTP if and only if:
+   * - VERCEL_ENV is strictly 'preview' (never 'production' or unset)
+   * - ADMIN_OTP_QA_MODE is strictly 'true'
+   * - Normalized requested phone matches normalized ADMIN_OTP_QA_PHONE
+   * - ADMIN_OTP_QA_CODE is a valid 6-digit numeric string
+   */
+  private resolveAdminQaOtp(normalizedPhone: string): string | null {
+    if (process.env.VERCEL_ENV === 'production') return null;
+    if (process.env.VERCEL_ENV !== 'preview') return null;
+    if (process.env.ADMIN_OTP_QA_MODE !== 'true') return null;
+
+    const rawQaPhone = (process.env.ADMIN_OTP_QA_PHONE || '').trim();
+    if (!rawQaPhone) return null;
+
+    let normalizedQaPhone: string;
+    try {
+      normalizedQaPhone = normalizeIndianMobile(rawQaPhone);
+    } catch {
+      return null;
+    }
+
+    if (normalizedQaPhone !== normalizedPhone) return null;
+
+    const qaCode = (process.env.ADMIN_OTP_QA_CODE || '').trim();
+    if (!/^\d{6}$/.test(qaCode)) return null;
+
+    return qaCode;
+  }
+
   async adminSendOtp(dto: AdminSendOtpDto, ipAddress?: string) {
     const phone = normalizeIndianMobile(dto.phone);
 
@@ -357,7 +387,9 @@ export class AuthService {
       );
     }
 
-    const otp = crypto.randomInt(100000, 1000000).toString();
+    const qaOtp = this.resolveAdminQaOtp(phone);
+    const isQaMode = qaOtp !== null;
+    const otp = isQaMode ? qaOtp : crypto.randomInt(100000, 1000000).toString();
     const challengeId = crypto.randomUUID();
     const otpHash = this.hashAdminOtp(challengeId, otp);
     const expiresAt = new Date(
@@ -385,6 +417,19 @@ export class AuthService {
       }),
     ]);
 
+    if (isQaMode) {
+      return {
+        success: true,
+        phone,
+        expiresInSeconds: AuthService.ADMIN_OTP_EXPIRY_SECONDS,
+        cooldownSeconds: AuthService.ADMIN_OTP_COOLDOWN_SECONDS,
+        smsDelivered: false,
+        smsProvider: 'QA_PREVIEW',
+        message: 'Preview QA OTP challenge created. Enter the configured QA code.',
+        devOtp: undefined,
+      };
+    }
+
     try {
       const smsResult = await this.otpSmsProvider.sendAdminOtpSms(phone, otp);
       return {
@@ -396,7 +441,9 @@ export class AuthService {
         smsProvider: smsResult.provider,
         message: smsResult.notice,
         devOtp:
-          !smsResult.delivered && process.env.NODE_ENV !== 'production'
+          !smsResult.delivered &&
+          process.env.NODE_ENV !== 'production' &&
+          process.env.VERCEL_ENV !== 'production'
             ? otp
             : undefined,
       };

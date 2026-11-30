@@ -64,7 +64,9 @@ export class OtpSmsProvider {
     otp: string,
   ): Promise<SmsDeliveryResult> {
     if (!this.isConfigured()) {
-      const isProduction = process.env.NODE_ENV === 'production';
+      const isProduction =
+        process.env.NODE_ENV === 'production' ||
+        process.env.VERCEL_ENV === 'production';
       if (isProduction) {
         this.logger.error(
           'FAST2SMS_API_KEY is missing in production; refusing to simulate Admin OTP SMS delivery.',

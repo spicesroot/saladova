@@ -39,6 +39,264 @@ const WEBSITE_BANNER_KEYS = [
   'website_homepage_story_image_url',
 ] as const;
 
+const HERO_BANNERS_DESKTOP_KEY = 'website_desktop_hero_banners';
+const HERO_BANNERS_MOBILE_KEY = 'website_mobile_hero_banners';
+const WEBSITE_FAVORITES_KEY = 'website_favorites_section';
+const WEBSITE_SUBSCRIPTION_BANNER_KEY = 'website_subscription_banner';
+const WEBSITE_HOT_PICKS_KEY = 'website_hot_picks_section';
+const WEBSITE_NATURAL_PRODUCTS_KEY = 'website_natural_products_section';
+
+const DEFAULT_WEBSITE_FAVORITES = {
+  eyebrow: 'CHOOSE YOUR',
+  heading: 'FAVORITES',
+  sharedHeadlinePrefix: 'FRESH CHOICES. BETTER ',
+  sharedHeadlineHighlight: 'EVERY DAY',
+  sharedHeadlineSuffix: '.',
+  displayOrder: 1,
+  isVisible: true,
+  categories: [
+    {
+      id: 'web-fav-salads',
+      code: 'SALADS',
+      title: 'Salads',
+      imagePath: 'assets/images/categories/salad.jpg',
+      destination: 'freshFoodSalads',
+      displayOrder: 1,
+      isVisible: true,
+    },
+    {
+      id: 'web-fav-beverages',
+      code: 'BEVERAGES',
+      title: 'Beverages',
+      imagePath: 'assets/images/categories/beverages.jpg',
+      destination: 'freshFoodBeverages',
+      displayOrder: 2,
+      isVisible: true,
+    },
+    {
+      id: 'web-fav-sandwiches',
+      code: 'SANDWICHES',
+      title: 'Artisanal Sandwiches',
+      imagePath: 'assets/images/categories/cat_healthy_bowls.png',
+      destination: 'freshFoodSandwiches',
+      displayOrder: 3,
+      isVisible: true,
+    },
+    {
+      id: 'web-fav-byos',
+      code: 'BYOS',
+      title: 'Build Your Own Salad',
+      imagePath: 'assets/images/categories/byos.jpg',
+      destination: 'buildYourOwnSalad',
+      displayOrder: 4,
+      isVisible: true,
+    },
+  ],
+};
+
+const DEFAULT_SUBSCRIPTION_BANNER = {
+  id: 'web-card-subscriptions',
+  slotKey: 'website.campaign.subscriptions',
+  eyebrow: 'PLANNED MEAL SUBSCRIPTIONS',
+  headingPrefix: 'SUBSCRIBE TO A',
+  headingAccent: 'HEALTHIER LIFESTYLE',
+  description: 'Fresh meals. Flexible plans. A healthier everyday routine.',
+  ctaLabel: 'SUBSCRIBE NOW',
+  routeName: '/subscriptions',
+  backgroundImagePath: 'assets/images/subscriptions/sub_lifestyle_prep.png',
+  overlayStrength: 0.82,
+  displayOrder: 2,
+  isVisible: true,
+};
+
+const DEFAULT_HOT_PICKS_SECTION = {
+  eyebrow: 'POPULAR HEALTHY SALADS',
+  heading: 'HOT PICKS',
+  supportingContent:
+    'Chef-crafted superfood bowls prepared fresh daily with balanced macros.',
+  selectedProductIds: [] as string[],
+  displayOrder: 4,
+  isVisible: true,
+};
+
+const DEFAULT_NATURAL_PRODUCTS_SECTION = {
+  eyebrow: 'PURE & ARTISANAL PANTRY',
+  heading: 'POPULAR NATURAL PRODUCTS',
+  supportingContent:
+    'Small-batch living vinegars, raw spices, artisanal sauces, and cold-pressed oils.',
+  selectedProductIds: [] as string[],
+  displayOrder: 5,
+  isVisible: true,
+  categories: [
+    {
+      code: 'VINEGAR',
+      title: 'Natural Vinegar',
+      destinationTitle: 'NATURAL LIVING VINEGARS',
+      imagePath: 'assets/images/categories/cat_vinegar.png',
+      displayOrder: 1,
+      isVisible: true,
+    },
+    {
+      code: 'SPICES',
+      title: 'Natural Spices',
+      destinationTitle: 'NATURAL ARTISANAL SPICES',
+      imagePath: 'assets/images/categories/cat_spices.png',
+      displayOrder: 2,
+      isVisible: true,
+    },
+    {
+      code: 'SAUCE',
+      title: 'Natural Sauce',
+      destinationTitle: 'NATURAL ARTISANAL SAUCES',
+      imagePath: 'assets/images/categories/cat_sauce.png',
+      displayOrder: 3,
+      isVisible: true,
+    },
+    {
+      code: 'OIL',
+      title: 'Natural Oil',
+      destinationTitle: 'COLD-PRESSED NATURAL OILS',
+      imagePath: 'assets/images/categories/cat_oil.png',
+      displayOrder: 4,
+      isVisible: true,
+    },
+  ],
+};
+
+export const HERO_BANNER_ACTION_TYPES = [
+  'orderSalads',
+  'orderBeverages',
+  'shopNaturalProducts',
+  'buildYourOwnSalad',
+  'exploreSubscriptions',
+] as const;
+
+export type HeroBannerActionType = (typeof HERO_BANNER_ACTION_TYPES)[number];
+
+export interface HeroBannerSlide {
+  id: string;
+  slotKey: string;
+  imagePath: string;
+  imageAlignment?: string;
+  eyebrow: string;
+  headline: string;
+  subline: string;
+  ctaLabel: string;
+  actionType: HeroBannerActionType;
+  displayOrder: number;
+  isVisible: boolean;
+}
+
+const DEFAULT_DESKTOP_HERO_BANNERS: HeroBannerSlide[] = [
+  {
+    id: 'web-banner-1',
+    slotKey: 'website.hero.banner_1',
+    imagePath: 'assets/images/website/banner1.jpg',
+    imageAlignment: 'center',
+    eyebrow: 'FRESH SALADS & NUTRIENT BOWLS',
+    headline: 'EAT FRESH.\nLIVE BOLD.',
+    subline: 'Superfood salads & nutrient-dense bowls crafted daily.',
+    ctaLabel: 'Order Salads',
+    actionType: 'orderSalads',
+    displayOrder: 1,
+    isVisible: true,
+  },
+  {
+    id: 'web-banner-2',
+    slotKey: 'website.hero.banner_2',
+    imagePath: 'assets/images/website/banner2.jpg',
+    imageAlignment: '0.18,0.0',
+    eyebrow: 'ORGANIC HYDRO-FRESH GREENS',
+    headline: 'HYDRO-FRESH\nGREENS.',
+    subline: '100% whole organic leaves harvested for everyday wellness.',
+    ctaLabel: 'Explore Salads',
+    actionType: 'orderSalads',
+    displayOrder: 2,
+    isVisible: true,
+  },
+  {
+    id: 'web-banner-3',
+    slotKey: 'website.hero.banner_3',
+    imagePath: 'assets/images/website/banner3.jpg',
+    imageAlignment: '0.15,0.35',
+    eyebrow: 'FRESH HERBAL ELIXIRS',
+    headline: 'COLD-PRESSED\n& CLEAN.',
+    subline: 'Fresh herbal elixirs, green smoothies & whole-food fuel.',
+    ctaLabel: 'Order Beverages',
+    actionType: 'orderBeverages',
+    displayOrder: 3,
+    isVisible: true,
+  },
+  {
+    id: 'web-banner-4',
+    slotKey: 'website.hero.banner_4',
+    imagePath: 'assets/images/website/banner4.jpg',
+    imageAlignment: 'center',
+    eyebrow: 'PURE & ARTISANAL PANTRY',
+    headline: '100% PURE &\nARTISANAL.',
+    subline: 'Cold-pressed oils, craft vinegars & pure natural pantry staples.',
+    ctaLabel: 'Shop Natural',
+    actionType: 'shopNaturalProducts',
+    displayOrder: 4,
+    isVisible: true,
+  },
+];
+
+const DEFAULT_MOBILE_HERO_BANNERS: HeroBannerSlide[] = [
+  {
+    id: 'mobile-banner-1',
+    slotKey: 'mobile.hero.banner_1',
+    imagePath: 'assets/images/hero/104189.jpg',
+    imageAlignment: 'center',
+    eyebrow: 'ORGANIC HYDRO FRESH • PURE WHITE CANVAS',
+    headline: 'EAT FRESH.\nLIVE BOLD.',
+    subline: 'Superfood salads & nutrient-dense bowls crafted daily.',
+    ctaLabel: 'Order Salads',
+    actionType: 'orderSalads',
+    displayOrder: 1,
+    isVisible: true,
+  },
+  {
+    id: 'mobile-banner-2',
+    slotKey: 'mobile.hero.banner_2',
+    imagePath: 'assets/images/hero/124383.jpg',
+    imageAlignment: 'center',
+    eyebrow: 'ARTISANAL PROTEIN • 29.5G PROTEIN',
+    headline: 'FUEL YOUR\nBODY RIGHT.',
+    subline: '100% whole ingredients. Zero artificial compromises.',
+    ctaLabel: 'Order Now',
+    actionType: 'orderSalads',
+    displayOrder: 2,
+    isVisible: true,
+  },
+  {
+    id: 'mobile-banner-3',
+    slotKey: 'mobile.hero.banner_3',
+    imagePath: 'assets/images/hero/124435.jpg',
+    imageAlignment: 'center',
+    eyebrow: 'HABIT-FORMING WELLNESS • PREPAID PLANS',
+    headline: 'CHEF-CRAFTED\nDAILY MEALS.',
+    subline: 'Prepaid healthy meal subscriptions delivered to your door.',
+    ctaLabel: 'Explore Plans',
+    actionType: 'exploreSubscriptions',
+    displayOrder: 3,
+    isVisible: true,
+  },
+  {
+    id: 'mobile-banner-4',
+    slotKey: 'mobile.hero.banner_4',
+    imagePath: 'assets/images/hero/87600.jpg',
+    imageAlignment: 'center',
+    eyebrow: 'FROM OUR PARENT BRAND: SPICES ROOTS',
+    headline: 'FROM SOIL\nTO SPOON.',
+    subline: 'Single-origin living vinegars and artisanal natural pantry.',
+    ctaLabel: 'Shop Natural Products',
+    actionType: 'shopNaturalProducts',
+    displayOrder: 4,
+    isVisible: true,
+  },
+];
+
 export interface UploadedMediaFile {
   originalname: string;
   mimetype: string;
@@ -403,6 +661,37 @@ export class MediaService {
     }
   }
 
+  async resolveBundledCustomerAsset(assetPath: string) {
+    const clean = (assetPath ?? '').trim().replace(/^\/+/, '');
+    if (!clean.startsWith('assets/images/') || clean.includes('..')) {
+      throw new BadRequestException('Invalid bundled asset path.');
+    }
+    const relFromImages = clean.slice('assets/images/'.length);
+    const localSegments = [
+      ['..', 'apps', 'saladova_customer', 'assets', 'images'],
+      ['apps', 'saladova_customer', 'assets', 'images'],
+    ];
+    for (const segs of localSegments) {
+      const root = path.resolve(process.cwd(), ...segs);
+      const candidate = path.resolve(root, relFromImages);
+      if (!candidate.startsWith(root + path.sep)) continue;
+      try {
+        const buffer = await fs.readFile(candidate);
+        const ext = path.extname(candidate).toLowerCase();
+        const contentType =
+          ext === '.webp'
+            ? 'image/webp'
+            : ext === '.png'
+              ? 'image/png'
+              : 'image/jpeg';
+        return { buffer, contentType };
+      } catch {
+        // try next root
+      }
+    }
+    throw new NotFoundException('Bundled asset not found.');
+  }
+
   async getWebsiteBanners() {
     const rows = await this.prisma.platformSetting.findMany({
       where: { key: { in: [...WEBSITE_BANNER_KEYS] } },
@@ -458,5 +747,340 @@ export class MediaService {
     });
 
     return this.getWebsiteBanners();
+  }
+
+  private normalizeHeroSlides(
+    raw: unknown,
+    fallback: HeroBannerSlide[],
+    channelPrefix: 'website' | 'mobile',
+  ): HeroBannerSlide[] {
+    if (!Array.isArray(raw) || raw.length === 0) {
+      return fallback.map((s) => ({ ...s }));
+    }
+    const validActions = new Set<string>(HERO_BANNER_ACTION_TYPES);
+    const normalized: HeroBannerSlide[] = [];
+    raw.forEach((item, idx) => {
+      if (!item || typeof item !== 'object') return;
+      const obj = item as Record<string, unknown>;
+      const imagePath = String(obj.imagePath ?? '').trim();
+      const headline = String(obj.headline ?? '').trim();
+      if (!imagePath || !headline) return;
+      const rawAction = String(obj.actionType ?? 'orderSalads').trim();
+      const actionType: HeroBannerActionType = validActions.has(rawAction)
+        ? (rawAction as HeroBannerActionType)
+        : 'orderSalads';
+      const orderNum = Number(obj.displayOrder);
+      normalized.push({
+        id:
+          String(obj.id ?? '').trim() ||
+          `${channelPrefix}-banner-${idx + 1}`,
+        slotKey:
+          String(obj.slotKey ?? '').trim() ||
+          `${channelPrefix}.hero.banner_${idx + 1}`,
+        imagePath,
+        imageAlignment: String(obj.imageAlignment ?? 'center').trim() || 'center',
+        eyebrow: String(obj.eyebrow ?? '').trim(),
+        headline,
+        subline: String(obj.subline ?? '').trim(),
+        ctaLabel: String(obj.ctaLabel ?? 'Explore').trim() || 'Explore',
+        actionType,
+        displayOrder:
+          Number.isFinite(orderNum) && orderNum > 0 ? Math.round(orderNum) : idx + 1,
+        isVisible: obj.isVisible !== false,
+      });
+    });
+    if (normalized.length === 0) {
+      return fallback.map((s) => ({ ...s }));
+    }
+    normalized.sort((a, b) => a.displayOrder - b.displayOrder);
+    return normalized;
+  }
+
+  async getHeroBanners(includeHidden = false) {
+    const rows = await this.prisma.platformSetting.findMany({
+      where: {
+        key: { in: [HERO_BANNERS_DESKTOP_KEY, HERO_BANNERS_MOBILE_KEY] },
+      },
+    });
+    const map = new Map(rows.map((r) => [r.key, r.value]));
+
+    let desktopRaw: unknown = null;
+    let mobileRaw: unknown = null;
+    try {
+      const desktopVal = map.get(HERO_BANNERS_DESKTOP_KEY);
+      if (desktopVal) desktopRaw = JSON.parse(desktopVal);
+    } catch {
+      desktopRaw = null;
+    }
+    try {
+      const mobileVal = map.get(HERO_BANNERS_MOBILE_KEY);
+      if (mobileVal) mobileRaw = JSON.parse(mobileVal);
+    } catch {
+      mobileRaw = null;
+    }
+
+    const desktopAll = this.normalizeHeroSlides(
+      desktopRaw,
+      DEFAULT_DESKTOP_HERO_BANNERS,
+      'website',
+    );
+    const mobileAll = this.normalizeHeroSlides(
+      mobileRaw,
+      DEFAULT_MOBILE_HERO_BANNERS,
+      'mobile',
+    );
+
+    // Idempotently seed PlatformSetting on first access if not yet persisted
+    if (!map.has(HERO_BANNERS_DESKTOP_KEY) || !map.has(HERO_BANNERS_MOBILE_KEY)) {
+      await this.prisma.$transaction(async (tx) => {
+        if (!map.has(HERO_BANNERS_DESKTOP_KEY)) {
+          await tx.platformSetting.upsert({
+            where: { key: HERO_BANNERS_DESKTOP_KEY },
+            update: {},
+            create: {
+              key: HERO_BANNERS_DESKTOP_KEY,
+              value: JSON.stringify(desktopAll),
+              description: 'Desktop Website Hero Banner Slides JSON',
+            },
+          });
+        }
+        if (!map.has(HERO_BANNERS_MOBILE_KEY)) {
+          await tx.platformSetting.upsert({
+            where: { key: HERO_BANNERS_MOBILE_KEY },
+            update: {},
+            create: {
+              key: HERO_BANNERS_MOBILE_KEY,
+              value: JSON.stringify(mobileAll),
+              description: 'Mobile Website & App Hero Banner Slides JSON',
+            },
+          });
+        }
+      });
+    }
+
+    return {
+      desktop: includeHidden
+        ? desktopAll
+        : desktopAll.filter((s) => s.isVisible),
+      mobile: includeHidden
+        ? mobileAll
+        : mobileAll.filter((s) => s.isVisible),
+    };
+  }
+
+  async updateHeroBanners(
+    payload: {
+      desktop?: Array<Partial<HeroBannerSlide>>;
+      mobile?: Array<Partial<HeroBannerSlide>>;
+    },
+    adminUserId: string,
+  ) {
+    const current = await this.getHeroBanners(true);
+    const nextDesktop = payload.desktop
+      ? this.normalizeHeroSlides(
+          payload.desktop,
+          DEFAULT_DESKTOP_HERO_BANNERS,
+          'website',
+        )
+      : current.desktop;
+    const nextMobile = payload.mobile
+      ? this.normalizeHeroSlides(
+          payload.mobile,
+          DEFAULT_MOBILE_HERO_BANNERS,
+          'mobile',
+        )
+      : current.mobile;
+
+    await this.prisma.$transaction(async (tx) => {
+      if (payload.desktop) {
+        await tx.platformSetting.upsert({
+          where: { key: HERO_BANNERS_DESKTOP_KEY },
+          update: { value: JSON.stringify(nextDesktop) },
+          create: {
+            key: HERO_BANNERS_DESKTOP_KEY,
+            value: JSON.stringify(nextDesktop),
+            description: 'Desktop Website Hero Banner Slides JSON',
+          },
+        });
+      }
+      if (payload.mobile) {
+        await tx.platformSetting.upsert({
+          where: { key: HERO_BANNERS_MOBILE_KEY },
+          update: { value: JSON.stringify(nextMobile) },
+          create: {
+            key: HERO_BANNERS_MOBILE_KEY,
+            value: JSON.stringify(nextMobile),
+            description: 'Mobile Website & App Hero Banner Slides JSON',
+          },
+        });
+      }
+
+      await tx.auditLog.create({
+        data: {
+          adminUserId,
+          action: 'UPDATE_HERO_BANNERS',
+          resourceType: 'PlatformSetting',
+          resourceId: 'hero_banners',
+          diffJson: {
+            desktopCount: nextDesktop.length,
+            mobileCount: nextMobile.length,
+          } as Prisma.InputJsonValue,
+        },
+      });
+    });
+
+    return this.getHeroBanners(true);
+  }
+
+  private parseJsonSetting<T>(raw: string | undefined, fallback: T): T {
+    if (!raw) return structuredClone(fallback);
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        return { ...structuredClone(fallback), ...parsed };
+      }
+    } catch {
+      // fall back to defaults
+    }
+    return structuredClone(fallback);
+  }
+
+  async getWebsiteSections() {
+    const keys = [
+      WEBSITE_FAVORITES_KEY,
+      WEBSITE_SUBSCRIPTION_BANNER_KEY,
+      WEBSITE_HOT_PICKS_KEY,
+      WEBSITE_NATURAL_PRODUCTS_KEY,
+    ];
+    const rows = await this.prisma.platformSetting.findMany({
+      where: { key: { in: keys } },
+    });
+    const map = new Map(rows.map((r) => [r.key, r.value]));
+
+    const favorites = this.parseJsonSetting(
+      map.get(WEBSITE_FAVORITES_KEY),
+      DEFAULT_WEBSITE_FAVORITES,
+    );
+    const subscriptionBanner = this.parseJsonSetting(
+      map.get(WEBSITE_SUBSCRIPTION_BANNER_KEY),
+      DEFAULT_SUBSCRIPTION_BANNER,
+    );
+    const hotPicks = this.parseJsonSetting(
+      map.get(WEBSITE_HOT_PICKS_KEY),
+      DEFAULT_HOT_PICKS_SECTION,
+    );
+    const naturalProducts = this.parseJsonSetting(
+      map.get(WEBSITE_NATURAL_PRODUCTS_KEY),
+      DEFAULT_NATURAL_PRODUCTS_SECTION,
+    );
+
+    const missing: Array<[string, unknown, string]> = [];
+    if (!map.has(WEBSITE_FAVORITES_KEY)) {
+      missing.push([
+        WEBSITE_FAVORITES_KEY,
+        favorites,
+        'Website Choose Your Favorites section configuration',
+      ]);
+    }
+    if (!map.has(WEBSITE_SUBSCRIPTION_BANNER_KEY)) {
+      missing.push([
+        WEBSITE_SUBSCRIPTION_BANNER_KEY,
+        subscriptionBanner,
+        'Website Subscription Banner configuration',
+      ]);
+    }
+    if (!map.has(WEBSITE_HOT_PICKS_KEY)) {
+      missing.push([
+        WEBSITE_HOT_PICKS_KEY,
+        hotPicks,
+        'Website Hot Picks section configuration',
+      ]);
+    }
+    if (!map.has(WEBSITE_NATURAL_PRODUCTS_KEY)) {
+      missing.push([
+        WEBSITE_NATURAL_PRODUCTS_KEY,
+        naturalProducts,
+        'Website Popular Natural Products section configuration',
+      ]);
+    }
+
+    if (missing.length > 0) {
+      await this.prisma.$transaction(
+        missing.map(([key, val, description]) =>
+          this.prisma.platformSetting.upsert({
+            where: { key },
+            update: {},
+            create: { key, value: JSON.stringify(val), description },
+          }),
+        ),
+      );
+    }
+
+    return { favorites, subscriptionBanner, hotPicks, naturalProducts };
+  }
+
+  async updateWebsiteSections(
+    payload: {
+      favorites?: Record<string, unknown>;
+      subscriptionBanner?: Record<string, unknown>;
+      hotPicks?: Record<string, unknown>;
+      naturalProducts?: Record<string, unknown>;
+    },
+    adminUserId: string,
+  ) {
+    const current = await this.getWebsiteSections();
+    const updates: Array<[string, unknown, string]> = [];
+
+    if (payload.favorites) {
+      updates.push([
+        WEBSITE_FAVORITES_KEY,
+        { ...current.favorites, ...payload.favorites },
+        'Website Choose Your Favorites section configuration',
+      ]);
+    }
+    if (payload.subscriptionBanner) {
+      updates.push([
+        WEBSITE_SUBSCRIPTION_BANNER_KEY,
+        { ...current.subscriptionBanner, ...payload.subscriptionBanner },
+        'Website Subscription Banner configuration',
+      ]);
+    }
+    if (payload.hotPicks) {
+      updates.push([
+        WEBSITE_HOT_PICKS_KEY,
+        { ...current.hotPicks, ...payload.hotPicks },
+        'Website Hot Picks section configuration',
+      ]);
+    }
+    if (payload.naturalProducts) {
+      updates.push([
+        WEBSITE_NATURAL_PRODUCTS_KEY,
+        { ...current.naturalProducts, ...payload.naturalProducts },
+        'Website Popular Natural Products section configuration',
+      ]);
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      for (const [key, val, description] of updates) {
+        await tx.platformSetting.upsert({
+          where: { key },
+          update: { value: JSON.stringify(val) },
+          create: { key, value: JSON.stringify(val), description },
+        });
+      }
+      await tx.auditLog.create({
+        data: {
+          adminUserId,
+          action: 'UPDATE_WEBSITE_SECTIONS',
+          resourceType: 'PlatformSetting',
+          resourceId: 'website_sections',
+          diffJson: {
+            updatedKeys: updates.map(([k]) => k),
+          } as Prisma.InputJsonValue,
+        },
+      });
+    });
+
+    return this.getWebsiteSections();
   }
 }

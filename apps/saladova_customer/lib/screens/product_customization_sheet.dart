@@ -26,6 +26,7 @@ class CustomizationAddOnItem {
   final String id;
   final String name;
   final String categoryKey;
+  final String websiteSubCategory;
   final int grams;
   final double price;
   final String imagePath;
@@ -35,16 +36,45 @@ class CustomizationAddOnItem {
     required this.id,
     required this.name,
     required this.categoryKey,
+    this.websiteSubCategory = 'FRESH_VEGGIES',
     required this.grams,
     required this.price,
     required this.imagePath,
     this.isVeg = true,
   });
+
+  factory CustomizationAddOnItem.fromJson(Map<String, dynamic> json) {
+    return CustomizationAddOnItem(
+      id: (json['id'] ?? '').toString(),
+      name: (json['name'] ?? '').toString(),
+      categoryKey: (json['categoryKey'] ?? 'TOPPINGS').toString(),
+      websiteSubCategory:
+          (json['websiteSubCategory'] ?? 'FRESH_VEGGIES').toString(),
+      grams: (json['grams'] as num?)?.toInt() ?? 40,
+      price: (json['price'] as num?)?.toDouble() ?? 35.0,
+      imagePath: (json['imagePath'] ?? '').toString(),
+      isVeg: json['isVeg'] != false,
+    );
+  }
 }
 
 class ProductCustomizationSheet extends StatefulWidget {
   final CatalogProduct product;
   final Function(CatalogProduct product, int quantity)? onAddToCart;
+
+  static List<CustomizationAddOnItem> liveAddOns = const [];
+
+  static void setLiveAddOns(List<dynamic> raw) {
+    final parsed = raw
+        .whereType<Map<String, dynamic>>()
+        .where((e) => e['isActive'] != false)
+        .map(CustomizationAddOnItem.fromJson)
+        .where((e) => e.name.isNotEmpty)
+        .toList();
+    if (parsed.isNotEmpty) {
+      liveAddOns = parsed;
+    }
+  }
 
   const ProductCustomizationSheet({
     super.key,
@@ -302,16 +332,31 @@ class _ProductCustomizationSheetState extends State<ProductCustomizationSheet> {
 
   /// Filters add-on items for the selected category.
   /// In accordance with Section 3, items already included in the selected salad are excluded.
+  List<CustomizationAddOnItem> get _effectiveAddOns =>
+      ProductCustomizationSheet.liveAddOns.isNotEmpty
+          ? ProductCustomizationSheet.liveAddOns
+          : _allAddOns;
+
   List<CustomizationAddOnItem> _getFilteredAddOns() {
+    final assignedIds = widget.product.assignedAddOnIds;
+    if (assignedIds.isNotEmpty) {
+      final assignedSet = assignedIds.toSet();
+      return _effectiveAddOns
+          .where((addon) =>
+              addon.categoryKey == _selectedCategoryKey &&
+              assignedSet.contains(addon.id))
+          .toList();
+    }
+
     final includedNames = widget.product.ingredientBreakdown.map((i) => i.name.toLowerCase()).toList();
     if (includedNames.isEmpty) {
       includedNames.addAll(widget.product.ingredients.map((i) => i.toLowerCase()));
     }
 
-    return _allAddOns.where((addon) {
+    return _effectiveAddOns.where((addon) {
       if (addon.categoryKey != _selectedCategoryKey) return false;
 
-      // Do not display ingredients already included in the selected salad as extra items
+      // Fallback when product has no explicit assignedAddOnIds yet
       final isAlreadyIncluded = includedNames.any((inc) {
         final lowerAddon = addon.name.toLowerCase();
         return inc.contains(lowerAddon) || lowerAddon.contains(inc);
@@ -323,7 +368,7 @@ class _ProductCustomizationSheetState extends State<ProductCustomizationSheet> {
   /// Calculates total charges from all selected add-ons across categories.
   double get _extraCharges {
     double total = 0.0;
-    for (final addon in _allAddOns) {
+    for (final addon in _effectiveAddOns) {
       final count = _selectedAddOnCounts[addon.id] ?? 0;
       total += (addon.price * count);
     }
