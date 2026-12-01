@@ -65,27 +65,37 @@ GoRouter buildAdminRouter({
       GoRoute(
         path: '/login',
         builder: (context, state) {
-          if (session.isBootstrapping) {
-            return const Scaffold(
-              body: AdminLoadingView(label: 'Restoring Admin session...'),
-            );
-          }
-          return AdminLoginScreen(session: session);
+          return ListenableBuilder(
+            listenable: session,
+            builder: (context, _) {
+              if (session.isBootstrapping) {
+                return const Scaffold(
+                  body: AdminLoadingView(label: 'Restoring Admin session...'),
+                );
+              }
+              return AdminLoginScreen(session: session);
+            },
+          );
         },
       ),
       ShellRoute(
         navigatorKey: shellNavigatorKey,
         builder: (context, state, child) {
-          if (session.isBootstrapping) {
-            return const Scaffold(
-              body: AdminLoadingView(label: 'Restoring Admin session...'),
-            );
-          }
-          return AdminShell(
-            session: session,
-            currentPath: state.uri.path,
-            onRefreshPressed: () => refreshTrigger.value++,
-            child: child,
+          return ListenableBuilder(
+            listenable: session,
+            builder: (context, _) {
+              if (session.isBootstrapping) {
+                return const Scaffold(
+                  body: AdminLoadingView(label: 'Restoring Admin session...'),
+                );
+              }
+              return AdminShell(
+                session: session,
+                currentPath: state.uri.path,
+                onRefreshPressed: () => refreshTrigger.value++,
+                child: child,
+              );
+            },
           );
         },
         routes: [
