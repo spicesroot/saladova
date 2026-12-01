@@ -51,9 +51,15 @@ class AdminSessionController extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final access = await _storage.read(key: _accessKey);
-      final refresh = await _storage.read(key: _refreshKey);
-      final rawUser = await _storage.read(key: _userKey);
+      final results = await Future.wait<String?>([
+        _storage.read(key: _accessKey),
+        _storage.read(key: _refreshKey),
+        _storage.read(key: _userKey),
+      ]).timeout(const Duration(seconds: 3));
+
+      final access = results[0];
+      final refresh = results[1];
+      final rawUser = results[2];
 
       if (access == null || access.isEmpty) {
         await _clearLocalSession();
@@ -68,18 +74,22 @@ class AdminSessionController extends ChangeNotifier {
         }
       }
 
-      // Validate live session & active admin status against backend
-      final me = await apiClient.getAdminMe();
+      // Validate live session & active admin status against backend with bounded timeout
+      final me = await apiClient
+          .getAdminMe()
+          .timeout(const Duration(seconds: 10));
       final adminJson = me['admin'] as Map<String, dynamic>?;
       if (adminJson == null) {
         await _clearLocalSession();
         return;
       }
       _currentUser = AdminUser.fromJson(adminJson);
-      await _storage.write(
-        key: _userKey,
-        value: jsonEncode(_currentUser!.toJson()),
-      );
+      await _storage
+          .write(
+            key: _userKey,
+            value: jsonEncode(_currentUser!.toJson()),
+          )
+          .timeout(const Duration(seconds: 3));
     } catch (_) {
       await _clearLocalSession();
     } finally {
@@ -152,10 +162,12 @@ class AdminSessionController extends ChangeNotifier {
   Future<void> _clearLocalSession() async {
     apiClient.clearTokens();
     _currentUser = null;
-    await Future.wait([
-      _storage.delete(key: _accessKey),
-      _storage.delete(key: _refreshKey),
-      _storage.delete(key: _userKey),
-    ]);
+    try {
+      await Future.wait([
+        _storage.delete(key: _accessKey),
+        _storage.delete(key: _refreshKey),
+        _storage.delete(key: _userKey),
+      ]).timeout(const Duration(seconds: 3));
+    } catch (_) {}
   }
 }

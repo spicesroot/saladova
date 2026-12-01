@@ -120,6 +120,8 @@ class AdminApiClient {
     };
   }
 
+  static const Duration _requestTimeout = Duration(seconds: 12);
+
   Future<bool> _tryRefreshAdminSession() {
     final pending = _refreshFuture;
     if (pending != null) return pending;
@@ -134,11 +136,13 @@ class AdminApiClient {
 
     () async {
       try {
-        final res = await _http.post(
-          Uri.parse('$baseUrl/auth/admin/refresh-token'),
-          headers: _jsonHeaders,
-          body: jsonEncode({'refreshToken': rt}),
-        );
+        final res = await _http
+            .post(
+              Uri.parse('$baseUrl/auth/admin/refresh-token'),
+              headers: _jsonHeaders,
+              body: jsonEncode({'refreshToken': rt}),
+            )
+            .timeout(_requestTimeout);
         if (res.statusCode < 200 || res.statusCode >= 300) {
           clearTokens();
           if (onSessionExpired != null) await onSessionExpired!();
@@ -166,6 +170,12 @@ class AdminApiClient {
         }
         completer.complete(true);
       } catch (_) {
+        clearTokens();
+        if (onSessionExpired != null) {
+          try {
+            await onSessionExpired!();
+          } catch (_) {}
+        }
         completer.complete(false);
       } finally {
         _refreshFuture = null;
@@ -180,11 +190,11 @@ class AdminApiClient {
     bool retryOn401 = true,
   }) async {
     try {
-      var res = await requestFn();
+      var res = await requestFn().timeout(_requestTimeout);
       if (res.statusCode == 401 && retryOn401) {
         final refreshed = await _tryRefreshAdminSession();
         if (refreshed) {
-          res = await requestFn();
+          res = await requestFn().timeout(_requestTimeout);
         } else if (onSessionExpired != null) {
           clearTokens();
           await onSessionExpired!();
