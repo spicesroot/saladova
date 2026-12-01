@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -40,6 +41,14 @@ class AdminSessionController extends ChangeNotifier {
     }
   }
 
+  Future<String?> _safeStorageRead(String key) async {
+    try {
+      return await _storage.read(key: key).timeout(const Duration(seconds: 2));
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> bootstrap({bool skipStorage = false}) async {
     if (skipStorage) {
       _isBootstrapping = false;
@@ -50,51 +59,72 @@ class AdminSessionController extends ChangeNotifier {
     _isBootstrapping = true;
     notifyListeners();
 
-    try {
-      final results = await Future.wait<String?>([
-        _storage.read(key: _accessKey),
-        _storage.read(key: _refreshKey),
-        _storage.read(key: _userKey),
-      ]).timeout(const Duration(seconds: 3));
+    var completed = false;
+    final watchdog = Timer(const Duration(seconds: 8), () {
+      if (!completed && _isBootstrapping) {
+        completed = true;
+        apiClient.clearTokens();
+        _currentUser = null;
+        _isBootstrapping = false;
+        notifyListeners();
+      }
+    });
 
-      final access = results[0];
-      final refresh = results[1];
-      final rawUser = results[2];
+    try {
+      // Sequential reads avoid WebCrypto/IndexedDB concurrency hangs on Flutter Web
+      final access = await _safeStorageRead(_accessKey);
+      if (completed) return;
 
       if (access == null || access.isEmpty) {
         await _clearLocalSession();
         return;
       }
 
+      final refresh = await _safeStorageRead(_refreshKey);
+      final rawUser = await _safeStorageRead(_userKey);
+      if (completed) return;
+
       apiClient.setTokens(accessToken: access, refreshToken: refresh);
       if (rawUser != null && rawUser.isNotEmpty) {
-        final decoded = jsonDecode(rawUser);
-        if (decoded is Map<String, dynamic>) {
-          _currentUser = AdminUser.fromJson(decoded);
+        try {
+          final decoded = jsonDecode(rawUser);
+          if (decoded is Map<String, dynamic>) {
+            _currentUser = AdminUser.fromJson(decoded);
+          }
+        } catch (_) {
+          // Ignore corrupted cached user JSON; backend /me will refresh or reject
         }
       }
 
       // Validate live session & active admin status against backend with bounded timeout
       final me = await apiClient
           .getAdminMe()
-          .timeout(const Duration(seconds: 10));
+          .timeout(const Duration(seconds: 6));
+      if (completed) return;
+
       final adminJson = me['admin'] as Map<String, dynamic>?;
       if (adminJson == null) {
         await _clearLocalSession();
         return;
       }
       _currentUser = AdminUser.fromJson(adminJson);
-      await _storage
-          .write(
-            key: _userKey,
-            value: jsonEncode(_currentUser!.toJson()),
-          )
-          .timeout(const Duration(seconds: 3));
+      try {
+        await _storage
+            .write(
+              key: _userKey,
+              value: jsonEncode(_currentUser!.toJson()),
+            )
+            .timeout(const Duration(seconds: 2));
+      } catch (_) {}
     } catch (_) {
       await _clearLocalSession();
     } finally {
-      _isBootstrapping = false;
-      notifyListeners();
+      watchdog.cancel();
+      if (!completed) {
+        completed = true;
+        _isBootstrapping = false;
+        notifyListeners();
+      }
     }
   }
 

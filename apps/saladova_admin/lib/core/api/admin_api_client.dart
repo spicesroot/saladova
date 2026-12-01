@@ -192,10 +192,11 @@ class AdminApiClient {
     try {
       var res = await requestFn().timeout(_requestTimeout);
       if (res.statusCode == 401 && retryOn401) {
+        final hadRefreshToken = _refreshToken != null && _refreshToken!.isNotEmpty;
         final refreshed = await _tryRefreshAdminSession();
         if (refreshed) {
           res = await requestFn().timeout(_requestTimeout);
-        } else if (onSessionExpired != null) {
+        } else if (!hadRefreshToken && onSessionExpired != null) {
           clearTokens();
           await onSessionExpired!();
         }
