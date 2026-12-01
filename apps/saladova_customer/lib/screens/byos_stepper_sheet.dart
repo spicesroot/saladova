@@ -96,63 +96,68 @@ class _ByosStepperSheetState extends State<ByosStepperSheet> {
   void initState() {
     super.initState();
     _nameController = TextEditingController(text: _saladName);
+    _applyRemoteConfig(ByosRemoteLoader.defaultConfig);
     _loadRemoteByosConfig();
+  }
+
+  void _applyRemoteConfig(ByosRemoteConfigData remote) {
+    final nextCategories = remote.categories
+        .map(
+          (c) => _ByosCategoryMeta(
+            key: c.key,
+            label: c.label,
+            isMandatory: c.isMandatory,
+            minSelections: c.minSelections,
+            maxSelections: c.maxSelections,
+          ),
+        )
+        .toList();
+    final nextIngredients = remote.ingredients
+        .map(
+          (i) => ByosIngredientOption(
+            id: i.id,
+            name: i.name,
+            categoryKey: i.categoryKey,
+            grams: i.grams,
+            extraPrice: i.extraPrice,
+            calories: i.calories,
+            protein: i.protein,
+            carbs: i.carbs,
+            fats: i.fats,
+            fibre: i.fibre,
+            isInStock: i.isInStock,
+            maxPortions: i.maxPortions,
+            imagePath: i.imagePath,
+          ),
+        )
+        .toList();
+    _baseSaladPrice = remote.baseSaladPrice;
+    _categories = nextCategories;
+    _allIngredients = nextIngredients;
+    if (!_categories.any((c) => c.key == _selectedCategoryKey) &&
+        _categories.isNotEmpty) {
+      _selectedCategoryKey = _categories.first.key;
+    }
+    if (_selectedQuantities.isEmpty) {
+      for (final cat in _categories) {
+        if (cat.isMandatory || cat.minSelections > 0) {
+          final firstAvail = _allIngredients.where(
+            (i) => i.categoryKey == cat.key && i.isInStock,
+          );
+          if (firstAvail.isNotEmpty) {
+            _selectedQuantities[firstAvail.first.id] = 1;
+          }
+        }
+      }
+    }
   }
 
   Future<void> _loadRemoteByosConfig() async {
     try {
       final remote = await ByosRemoteLoader.load();
       if (!mounted || remote.categories.isEmpty) return;
-      final nextCategories = remote.categories
-          .map(
-            (c) => _ByosCategoryMeta(
-              key: c.key,
-              label: c.label,
-              isMandatory: c.isMandatory,
-              minSelections: c.minSelections,
-              maxSelections: c.maxSelections,
-            ),
-          )
-          .toList();
-      final nextIngredients = remote.ingredients
-          .map(
-            (i) => ByosIngredientOption(
-              id: i.id,
-              name: i.name,
-              categoryKey: i.categoryKey,
-              grams: i.grams,
-              extraPrice: i.extraPrice,
-              calories: i.calories,
-              protein: i.protein,
-              carbs: i.carbs,
-              fats: i.fats,
-              fibre: i.fibre,
-              isInStock: i.isInStock,
-              maxPortions: i.maxPortions,
-              imagePath: i.imagePath,
-            ),
-          )
-          .toList();
-
       setState(() {
-        _baseSaladPrice = remote.baseSaladPrice;
-        _categories = nextCategories;
-        _allIngredients = nextIngredients;
-        if (!_categories.any((c) => c.key == _selectedCategoryKey)) {
-          _selectedCategoryKey = _categories.first.key;
-        }
-        if (_selectedQuantities.isEmpty) {
-          for (final cat in _categories) {
-            if (cat.isMandatory || cat.minSelections > 0) {
-              final firstAvail = _allIngredients.where(
-                (i) => i.categoryKey == cat.key && i.isInStock,
-              );
-              if (firstAvail.isNotEmpty) {
-                _selectedQuantities[firstAvail.first.id] = 1;
-              }
-            }
-          }
-        }
+        _applyRemoteConfig(remote);
       });
     } catch (_) {
       // Keep graceful state if offline

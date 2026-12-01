@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:saladova_design_system/saladova_design_system.dart';
 import '../../models/catalog_item.dart';
 import '../../services/website_app_store.dart';
+import '../../widgets/hot_picks_product_card.dart';
 import '../../widgets/web/website_page_shell.dart';
 
 /// Dedicated Website Category Page supporting:
@@ -804,6 +805,31 @@ class _CategoryProductCardState extends State<_CategoryProductCard> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      if (!p.isNaturalProduct) ...[
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            DietarySymbol(isVeg: p.isVeg, size: 18.0),
+                            const SizedBox(width: 8),
+                            const Icon(
+                              Icons.fitness_center_rounded,
+                              size: 14,
+                              color: Color(0xFF500073),
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              '${p.protein.toStringAsFixed(0)} g',
+                              style: const TextStyle(
+                                fontFamily: 'Poppins',
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                color: Color(0xFF272139),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                      ],
                       Text(
                         p.name,
                         maxLines: 2,
@@ -811,7 +837,7 @@ class _CategoryProductCardState extends State<_CategoryProductCard> {
                         style: const TextStyle(
                           fontFamily: 'Poppins',
                           fontSize: 16.5,
-                          fontWeight: FontWeight.w600,
+                          fontWeight: FontWeight.w700,
                           height: 1.25,
                           color: AppColors.darkCharcoal,
                         ),
@@ -824,24 +850,111 @@ class _CategoryProductCardState extends State<_CategoryProductCard> {
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
                             fontFamily: 'Poppins',
-                            fontSize: 13,
-                            height: 1.45,
+                            fontSize: 12.5,
+                            height: 1.4,
                             color: AppColors.textMuted,
                           ),
                         ),
                       ],
-                      const SizedBox(height: 10),
-                      Text(
-                        p.isNaturalProduct
-                            ? 'Pack: ${p.defaultPackSizeLabel}'
-                            : '${p.calories} kcal • ${p.protein.toStringAsFixed(0)}g Protein • ${p.totalWeightGrams}g',
-                        style: const TextStyle(
-                          fontFamily: 'Poppins',
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
-                          color: AppColors.brandPurple,
+                      const SizedBox(height: 12),
+                      if (p.isNaturalProduct)
+                        Text(
+                          'Pack: ${p.defaultPackSizeLabel}',
+                          style: const TextStyle(
+                            fontFamily: 'Poppins',
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.brandPurple,
+                          ),
+                        )
+                      else ...[
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              vertical: 7, horizontal: 6),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF8F7FA),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                                color: const Color(0xFFECE8F2), width: 0.8),
+                          ),
+                          child: Row(
+                            children: [
+                              _CatalogMacroCell(
+                                  label: 'CAL', value: '${p.calories}'),
+                              const _CatalogMacroDivider(),
+                              _CatalogMacroCell(
+                                  label: 'PROT',
+                                  value: '${p.protein.toStringAsFixed(0)}g'),
+                              const _CatalogMacroDivider(),
+                              _CatalogMacroCell(
+                                  label: 'CARB',
+                                  value: '${p.carbs.toStringAsFixed(0)}g'),
+                              const _CatalogMacroDivider(),
+                              _CatalogMacroCell(
+                                  label: 'FAT',
+                                  value: '${p.fats.toStringAsFixed(0)}g'),
+                              const _CatalogMacroDivider(),
+                              _CatalogMacroCell(
+                                  label: 'FIBRE',
+                                  value: '${p.fibre.toStringAsFixed(0)}g'),
+                            ],
+                          ),
                         ),
-                      ),
+                        const SizedBox(height: 8),
+                        InkWell(
+                          onTap: () =>
+                              HotPicksProductCard.showIngredientBreakdownSheet(
+                            context,
+                            p,
+                          ),
+                          borderRadius: BorderRadius.circular(6),
+                          child: Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(
+                                color: const Color(0xFFE2DFEC),
+                                width: 0.8,
+                              ),
+                            ),
+                            child: const Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.eco_outlined,
+                                      size: 13,
+                                      color: Color(0xFF500073),
+                                    ),
+                                    SizedBox(width: 5),
+                                    Text(
+                                      'Ingredients & Weights',
+                                      style: TextStyle(
+                                        fontFamily: 'Poppins',
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: Color(0xFF500073),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                Icon(
+                                  Icons.keyboard_arrow_down_rounded,
+                                  size: 15,
+                                  color: Color(0xFF888299),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
                       const Spacer(),
                       const SizedBox(height: 14),
                       const Divider(height: 1, color: AppColors.borderSubtle),
@@ -904,6 +1017,57 @@ class _CategoryProductCardState extends State<_CategoryProductCard> {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _CatalogMacroCell extends StatelessWidget {
+  final String label;
+  final String value;
+
+  const _CatalogMacroCell({required this.label, required this.value});
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            label,
+            style: const TextStyle(
+              fontFamily: 'Poppins',
+              fontSize: 8.5,
+              fontWeight: FontWeight.w600,
+              color: Color(0xFF9C96AA),
+              letterSpacing: 0.3,
+            ),
+          ),
+          const SizedBox(height: 1),
+          Text(
+            value,
+            style: const TextStyle(
+              fontFamily: 'Poppins',
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: Color(0xFF272139),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CatalogMacroDivider extends StatelessWidget {
+  const _CatalogMacroDivider();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 1,
+      height: 18,
+      color: const Color(0xFFE6E1EE),
     );
   }
 }

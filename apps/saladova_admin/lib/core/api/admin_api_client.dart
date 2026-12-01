@@ -75,6 +75,20 @@ class AdminApiClient {
     try {
       decoded = res.body.isEmpty ? <String, dynamic>{} : jsonDecode(res.body);
     } catch (_) {
+      final lower = res.body.toLowerCase();
+      if (res.statusCode == 401 ||
+          lower.contains('vercel') && lower.contains('authentication')) {
+        throw AdminApiException(
+          'Backend API endpoint is gated by deployment protection (HTTP ${res.statusCode}).',
+          statusCode: res.statusCode,
+        );
+      }
+      if (lower.contains('<html') || lower.contains('<!doctype')) {
+        throw AdminApiException(
+          'Backend API returned an HTML error page (HTTP ${res.statusCode}) instead of JSON.',
+          statusCode: res.statusCode,
+        );
+      }
       throw AdminApiException(
         'Unexpected server response (${res.statusCode}).',
         statusCode: res.statusCode,

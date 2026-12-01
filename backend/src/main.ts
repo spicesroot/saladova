@@ -1,8 +1,11 @@
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
-import { ValidationPipe } from '@nestjs/common';
+import { INestApplication, ValidationPipe } from '@nestjs/common';
 
-async function bootstrap() {
+let cachedApp: INestApplication | null = null;
+
+async function createApp(): Promise<INestApplication> {
+  if (cachedApp) return cachedApp;
   const app = await NestFactory.create(AppModule);
 
   // Security Hardened CORS for Flutter Web, Admin & Mobile
@@ -41,9 +44,23 @@ async function bootstrap() {
     }),
   );
 
-  const port = process.env.PORT || 3000;
-  await app.listen(port);
-  console.log(`[SALADOVA Backend] Production API engine listening on port ${port} (/api/v1)`);
+  await app.init();
+  cachedApp = app;
+  return app;
 }
 
-bootstrap();
+export default async function handler(req: any, res: any) {
+  const app = await createApp();
+  const server = app.getHttpAdapter().getInstance();
+  return server(req, res);
+}
+
+if (!process.env.VERCEL) {
+  createApp().then(async (app) => {
+    const port = process.env.PORT || 3000;
+    await app.listen(port);
+    console.log(
+      `[SALADOVA Backend] Production API engine listening on port ${port} (/api/v1)`,
+    );
+  });
+}

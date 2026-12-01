@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:saladova_design_system/saladova_design_system.dart';
 import '../../models/catalog_item.dart';
 import '../../models/website_section_config.dart';
+import '../hot_picks_product_card.dart';
 
 /// Spacious Website-only "HOT PICKS" product showcase section.
 /// Preserves all existing CatalogProduct data, prices, customization sheets,
@@ -279,72 +280,9 @@ class _WebsiteHotPickCardState extends State<_WebsiteHotPickCard> {
                       scale: (disableMotion || !_hovered) ? 1.0 : 1.04,
                       duration: const Duration(milliseconds: 280),
                       curve: Curves.easeOutCubic,
-                      child: SaladovaImage.asset(
-                        p.imagePath,
+                      child: SaladovaImage(
+                        path: p.imagePath,
                         fit: BoxFit.cover,
-                      ),
-                    ),
-                    // Top-left dietary indicator + tag
-                    Positioned(
-                      top: 12,
-                      left: 12,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(4),
-                            decoration: BoxDecoration(
-                              color: AppColors.pureWhite.withValues(alpha: 0.94),
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Container(
-                              width: 12,
-                              height: 12,
-                              decoration: BoxDecoration(
-                                border: Border.all(
-                                  color: p.isVeg
-                                      ? const Color(0xFF16A34A)
-                                      : const Color(0xFFDC2626),
-                                  width: 1.5,
-                                ),
-                                borderRadius: BorderRadius.circular(3),
-                              ),
-                              alignment: Alignment.center,
-                              child: Container(
-                                width: 6,
-                                height: 6,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: p.isVeg
-                                      ? const Color(0xFF16A34A)
-                                      : const Color(0xFFDC2626),
-                                ),
-                              ),
-                            ),
-                          ),
-                          if (p.isHighProtein) ...[
-                            const SizedBox(width: 8),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 9,
-                                vertical: 4,
-                              ),
-                              decoration: BoxDecoration(
-                                color: AppColors.pureWhite.withValues(alpha: 0.94),
-                                borderRadius: BorderRadius.circular(20),
-                              ),
-                              child: Text(
-                                '${p.protein.toStringAsFixed(0)}g Protein',
-                                style: const TextStyle(
-                                  fontFamily: 'Poppins',
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.brandPurple,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ],
                       ),
                     ),
                     // Top-right Save Wishlist Toggle
@@ -376,59 +314,124 @@ class _WebsiteHotPickCardState extends State<_WebsiteHotPickCard> {
                 ),
               ),
 
-              // 2. Intentional Content Hierarchy: Title -> Description -> Nutrition -> Price & Actions
+              // 2. Mobile-Reference Hierarchy: Veg+Protein -> Name -> Description -> 5-Col Macros -> Ingredients & Weights -> Price & Add
               Expanded(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          DietarySymbol(isVeg: p.isVeg, size: 18.0),
+                          const SizedBox(width: 8),
+                          const Icon(
+                            Icons.fitness_center_rounded,
+                            size: 14,
+                            color: Color(0xFF500073),
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            '${p.protein.toStringAsFixed(0)} g',
+                            style: const TextStyle(
+                              fontFamily: 'Poppins',
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFF272139),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
                       Text(
                         p.name,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           fontFamily: 'Poppins',
-                          fontSize: 17.5,
-                          fontWeight: FontWeight.w600,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
                           height: 1.25,
                           color: AppColors.darkCharcoal,
                         ),
                       ),
                       if (p.description.isNotEmpty) ...[
-                        const SizedBox(height: 8),
+                        const SizedBox(height: 6),
                         Text(
                           p.description,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
                             fontFamily: 'Poppins',
-                            fontSize: 13.5,
+                            fontSize: 12.5,
                             fontWeight: FontWeight.w400,
-                            height: 1.48,
+                            height: 1.4,
                             color: AppColors.textMuted,
                           ),
                         ),
                       ],
-                      const SizedBox(height: 14),
-                      // Subtle single-row nutrition summary without heavy borders
-                      Text(
-                        '${p.calories} kcal  •  ${p.protein.toStringAsFixed(0)}g P  •  ${p.totalWeightGrams}g',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontFamily: 'Poppins',
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
-                          color: AppColors.brandPurple,
+                      const SizedBox(height: 12),
+                      _WebsiteMacroPanel(product: p),
+                      const SizedBox(height: 8),
+                      InkWell(
+                        onTap: () => HotPicksProductCard.showIngredientBreakdownSheet(
+                          context,
+                          p,
+                        ),
+                        borderRadius: BorderRadius.circular(6),
+                        child: Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(
+                              color: const Color(0xFFE2DFEC),
+                              width: 0.8,
+                            ),
+                          ),
+                          child: const Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.eco_outlined,
+                                    size: 13,
+                                    color: Color(0xFF500073),
+                                  ),
+                                  SizedBox(width: 5),
+                                  Text(
+                                    'Ingredients & Weights',
+                                    style: TextStyle(
+                                      fontFamily: 'Poppins',
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: Color(0xFF500073),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              Icon(
+                                Icons.keyboard_arrow_down_rounded,
+                                size: 15,
+                                color: Color(0xFF888299),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                       const Spacer(),
-                      const SizedBox(height: 16),
+                      const SizedBox(height: 12),
                       const Divider(height: 1, color: AppColors.borderSubtle),
-                      const SizedBox(height: 14),
+                      const SizedBox(height: 12),
 
-                      // 3. Price & Add / View Product Actions
+                      // 3. Price & Add CTA
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
@@ -436,33 +439,13 @@ class _WebsiteHotPickCardState extends State<_WebsiteHotPickCard> {
                             '₹${p.price.toStringAsFixed(0)}',
                             style: const TextStyle(
                               fontFamily: 'Poppins',
-                              fontSize: 22,
+                              fontSize: 21,
                               fontWeight: FontWeight.w800,
                               letterSpacing: -0.4,
                               color: AppColors.darkCharcoal,
                             ),
                           ),
                           const Spacer(),
-                          TextButton(
-                            onPressed: widget.onViewProduct,
-                            style: TextButton.styleFrom(
-                              foregroundColor: AppColors.brandPurple,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 10,
-                              ),
-                              minimumSize: const Size(0, 40),
-                            ),
-                            child: const Text(
-                              'View',
-                              style: TextStyle(
-                                fontFamily: 'Poppins',
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 6),
                           ElevatedButton.icon(
                             onPressed: () => widget.onAddAction(context),
                             style: ElevatedButton.styleFrom(
@@ -473,7 +456,7 @@ class _WebsiteHotPickCardState extends State<_WebsiteHotPickCard> {
                                 horizontal: 16,
                                 vertical: 11,
                               ),
-                              minimumSize: const Size(82, 40),
+                              minimumSize: const Size(86, 40),
                               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(11),
@@ -499,6 +482,98 @@ class _WebsiteHotPickCardState extends State<_WebsiteHotPickCard> {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _WebsiteMacroPanel extends StatelessWidget {
+  final CatalogProduct product;
+
+  const _WebsiteMacroPanel({required this.product});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 6),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF8F7FA),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: const Color(0xFFECE8F2), width: 0.8),
+      ),
+      child: Row(
+        children: [
+          _MacroCell(label: 'CAL', value: '${product.calories}'),
+          _MacroDivider(),
+          _MacroCell(
+            label: 'PROT',
+            value: '${product.protein.toStringAsFixed(0)}g',
+          ),
+          _MacroDivider(),
+          _MacroCell(
+            label: 'CARB',
+            value: '${product.carbs.toStringAsFixed(0)}g',
+          ),
+          _MacroDivider(),
+          _MacroCell(
+            label: 'FAT',
+            value: '${product.fats.toStringAsFixed(0)}g',
+          ),
+          _MacroDivider(),
+          _MacroCell(
+            label: 'FIBRE',
+            value: '${product.fibre.toStringAsFixed(0)}g',
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MacroCell extends StatelessWidget {
+  final String label;
+  final String value;
+
+  const _MacroCell({required this.label, required this.value});
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            label,
+            style: const TextStyle(
+              fontFamily: 'Poppins',
+              fontSize: 8.5,
+              fontWeight: FontWeight.w600,
+              color: Color(0xFF9C96AA),
+              letterSpacing: 0.3,
+            ),
+          ),
+          const SizedBox(height: 1),
+          Text(
+            value,
+            style: const TextStyle(
+              fontFamily: 'Poppins',
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: Color(0xFF272139),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MacroDivider extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 1,
+      height: 18,
+      color: const Color(0xFFE6E1EE),
     );
   }
 }
