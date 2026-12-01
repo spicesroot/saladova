@@ -13,7 +13,7 @@ import 'package:saladova_admin/features/dashboard/screens/dashboard_screen.dart'
 import 'package:saladova_admin/main.dart';
 
 void main() {
-  testWidgets('Unauthenticated Admin launches to Phone OTP Login only', (
+  testWidgets('Unauthenticated Admin launches to Password + MFA Login with OTP tab', (
     WidgetTester tester,
   ) async {
     tester.view.physicalSize = const Size(1440, 900);
@@ -25,11 +25,13 @@ void main() {
 
     expect(find.text('SALADOVA'), findsOneWidget);
     expect(find.text('Admin Sign In'), findsOneWidget);
-    expect(find.text('SEND OTP'), findsOneWidget);
+    expect(find.text('Password + MFA'), findsOneWidget);
+    expect(find.text('Mobile OTP'), findsOneWidget);
+    expect(find.text('CONTINUE'), findsOneWidget);
 
-    // Ensure no Password / Forgot Password UI exists
-    expect(find.textContaining('Password'), findsNothing);
-    expect(find.textContaining('Forgot'), findsNothing);
+    await tester.tap(find.text('Mobile OTP'));
+    await tester.pumpAndSettle();
+    expect(find.text('SEND OTP'), findsOneWidget);
   });
 
   test('Role permissions strictly separate Owner/Admin and Staff', () {

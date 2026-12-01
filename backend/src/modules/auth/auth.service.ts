@@ -7,10 +7,21 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
+import * as bcrypt from 'bcryptjs';
 import * as crypto from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { OtpSmsProvider, normalizeIndianMobile } from './sms.provider';
 import { canonicalizeAdminRole } from '../../common/guards/admin-rbac.guard';
+import {
+  buildOtpAuthUri,
+  decryptTotpSecret,
+  encryptTotpSecret,
+  generateRecoveryCodes,
+  generateTotpSecret,
+  hashRecoveryCode,
+  normalizeRecoveryCode,
+  verifyTotpCode,
+} from './totp.helper';
 import {
   SendOtpDto,
   VerifyOtpDto,
@@ -18,6 +29,8 @@ import {
   UpdateCustomerProfileDto,
   AdminSendOtpDto,
   AdminVerifyOtpDto,
+  AdminPasswordLoginDto,
+  AdminMfaVerifyDto,
 } from './auth.dto';
 
 interface OtpRecord {
@@ -647,7 +660,7 @@ export class AuthService {
     }
 
     const admin = session.adminUser;
-    if (!admin || !admin.isActive || !admin.phone) {
+    if (!admin || !admin.isActive || (!admin.phone && !admin.email)) {
       throw new ForbiddenException('Admin account is inactive or disabled.');
     }
 
@@ -655,7 +668,7 @@ export class AuthService {
     const tokens = this.generateAdminTokens(
       admin.id,
       session.id,
-      admin.phone,
+      admin.phone ?? admin.email ?? admin.id,
       canonicalRole,
     );
 
@@ -678,6 +691,7 @@ export class AuthService {
         role: canonicalRole,
         rawRole: admin.role.name,
         isActive: admin.isActive,
+        mfaEnabled: admin.mfaEnabled,
       },
     };
   }
@@ -725,7 +739,536 @@ export class AuthService {
         role: canonicalRole,
         rawRole: admin.role.name,
         isActive: admin.isActive,
+        mfaEnabled: admin.mfaEnabled,
       },
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // ADMIN PASSWORD + TOTP MFA AUTHENTICATION
+  // ---------------------------------------------------------------------------
+
+  private static readonly ADMIN_MAX_FAILED_LOGINS = 5;
+  private static readonly ADMIN_LOCKOUT_MINUTES = 15;
+
+  private adminSecuritySettingKey(adminUserId: string): string {
+    return `admin_mfa_security:${adminUserId}`;
+  }
+
+  private adminPendingMfaKey(adminUserId: string): string {
+    return `admin_mfa_pending:${adminUserId}`;
+  }
+
+  private async getAdminMfaSecurityState(adminUserId: string): Promise<{
+    failedAttempts: number;
+    lockedUntil: string | null;
+    lastTotpStep: number;
+    recoveryHashes: string[];
+  }> {
+    const row = await this.prisma.platformSetting.findUnique({
+      where: { key: this.adminSecuritySettingKey(adminUserId) },
+    });
+    if (!row) {
+      return {
+        failedAttempts: 0,
+        lockedUntil: null,
+        lastTotpStep: -1,
+        recoveryHashes: [],
+      };
+    }
+    try {
+      const parsed = JSON.parse(row.value);
+      return {
+        failedAttempts: Number(parsed.failedAttempts ?? 0),
+        lockedUntil: parsed.lockedUntil ?? null,
+        lastTotpStep: Number(parsed.lastTotpStep ?? -1),
+        recoveryHashes: Array.isArray(parsed.recoveryHashes)
+          ? parsed.recoveryHashes.map(String)
+          : [],
+      };
+    } catch {
+      return {
+        failedAttempts: 0,
+        lockedUntil: null,
+        lastTotpStep: -1,
+        recoveryHashes: [],
+      };
+    }
+  }
+
+  private async saveAdminMfaSecurityState(
+    adminUserId: string,
+    state: {
+      failedAttempts: number;
+      lockedUntil: string | null;
+      lastTotpStep: number;
+      recoveryHashes: string[];
+    },
+  ): Promise<void> {
+    await this.prisma.platformSetting.upsert({
+      where: { key: this.adminSecuritySettingKey(adminUserId) },
+      update: { value: JSON.stringify(state) },
+      create: {
+        key: this.adminSecuritySettingKey(adminUserId),
+        value: JSON.stringify(state),
+        description: 'Admin MFA security state (lockout, replay step, hashed recovery codes)',
+      },
+    });
+  }
+
+  private assertNotLockedOut(state: {
+    lockedUntil: string | null;
+  }): void {
+    if (!state.lockedUntil) return;
+    const untilMs = new Date(state.lockedUntil).getTime();
+    const nowMs = Date.now();
+    if (Number.isFinite(untilMs) && untilMs > nowMs) {
+      const waitMins = Math.max(1, Math.ceil((untilMs - nowMs) / 60000));
+      throw new HttpException(
+        `Account temporarily locked due to repeated failed attempts. Try again in ${waitMins} minute(s).`,
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+  }
+
+  private async recordAdminLoginFailure(
+    adminUserId: string,
+    action: string,
+    ipAddress?: string,
+  ): Promise<void> {
+    const state = await this.getAdminMfaSecurityState(adminUserId);
+    const nextAttempts = state.failedAttempts + 1;
+    const lockedUntil =
+      nextAttempts >= AuthService.ADMIN_MAX_FAILED_LOGINS
+        ? new Date(
+            Date.now() + AuthService.ADMIN_LOCKOUT_MINUTES * 60 * 1000,
+          ).toISOString()
+        : null;
+    await this.saveAdminMfaSecurityState(adminUserId, {
+      ...state,
+      failedAttempts: lockedUntil ? 0 : nextAttempts,
+      lockedUntil,
+    });
+    await this.prisma.auditLog.create({
+      data: {
+        adminUserId,
+        action,
+        resourceType: 'ADMIN_USER',
+        resourceId: adminUserId,
+        diffJson: { failedAttempts: nextAttempts, locked: Boolean(lockedUntil) },
+        ipAddress: ipAddress || null,
+      },
+    });
+  }
+
+  private async findAdminByIdentifier(identifier: string) {
+    const trimmed = (identifier || '').trim();
+    if (!trimmed) {
+      throw new BadRequestException('Enter your registered Admin email or mobile number.');
+    }
+    if (trimmed.includes('@')) {
+      return this.prisma.adminUser.findUnique({
+        where: { email: trimmed.toLowerCase() },
+        include: { role: true },
+      });
+    }
+    const normalizedPhone = normalizeIndianMobile(trimmed);
+    return this.prisma.adminUser.findUnique({
+      where: { phone: normalizedPhone },
+      include: { role: true },
+    });
+  }
+
+  private async issueAdminSessionForUser(params: {
+    admin: any;
+    action: string;
+    ipAddress?: string;
+    userAgent?: string;
+  }) {
+    const { admin, action, ipAddress, userAgent } = params;
+    const now = new Date();
+    const sessionId = crypto.randomUUID();
+    const canonicalRole = canonicalizeAdminRole(admin.role.name);
+    const subjectIdentity = admin.phone ?? admin.email ?? admin.id;
+    const tokens = this.generateAdminTokens(
+      admin.id,
+      sessionId,
+      subjectIdentity,
+      canonicalRole,
+    );
+    const refreshTokenHash = this.hashRefreshToken(tokens.refreshToken);
+    const sessionExpiry = new Date(
+      now.getTime() +
+        AuthService.ADMIN_REFRESH_EXPIRES_DAYS * 24 * 60 * 60 * 1000,
+    );
+
+    await this.prisma.$transaction([
+      this.prisma.adminSession.create({
+        data: {
+          id: sessionId,
+          adminUserId: admin.id,
+          refreshTokenHash,
+          userAgent: userAgent?.slice(0, 500) || null,
+          ipAddress: ipAddress || null,
+          expiresAt: sessionExpiry,
+          lastUsedAt: now,
+        },
+      }),
+      this.prisma.auditLog.create({
+        data: {
+          adminUserId: admin.id,
+          action,
+          resourceType: 'ADMIN_SESSION',
+          resourceId: sessionId,
+          diffJson: { role: canonicalRole },
+          ipAddress: ipAddress || null,
+        },
+      }),
+    ]);
+
+    return {
+      success: true,
+      tokens,
+      admin: {
+        id: admin.id,
+        phone: admin.phone,
+        email: admin.email,
+        fullName: admin.fullName,
+        role: canonicalRole,
+        rawRole: admin.role.name,
+        isActive: admin.isActive,
+        mfaEnabled: admin.mfaEnabled,
+      },
+    };
+  }
+
+  async adminPasswordLogin(
+    dto: AdminPasswordLoginDto,
+    ipAddress?: string,
+    userAgent?: string,
+  ) {
+    const admin = await this.findAdminByIdentifier(dto.identifier);
+    if (!admin) {
+      throw new UnauthorizedException('Invalid Admin credentials.');
+    }
+    if (!admin.isActive) {
+      throw new ForbiddenException(
+        'This Admin account has been deactivated. Contact Owner/Admin.',
+      );
+    }
+
+    const security = await this.getAdminMfaSecurityState(admin.id);
+    this.assertNotLockedOut(security);
+
+    if (!admin.passwordHash) {
+      throw new ForbiddenException(
+        'Password login is not yet configured for this Admin account.',
+      );
+    }
+
+    const passwordValid = await bcrypt.compare(dto.password, admin.passwordHash);
+    if (!passwordValid) {
+      await this.recordAdminLoginFailure(
+        admin.id,
+        'ADMIN_PASSWORD_LOGIN_FAILED',
+        ipAddress,
+      );
+      throw new UnauthorizedException('Invalid Admin credentials.');
+    }
+
+    if (security.failedAttempts > 0 || security.lockedUntil !== null) {
+      await this.saveAdminMfaSecurityState(admin.id, {
+        ...security,
+        failedAttempts: 0,
+        lockedUntil: null,
+      });
+    }
+
+    const { accessSecret } = this.getJwtSecrets();
+    const isMfaReady = Boolean(admin.mfaEnabled && admin.mfaSecret);
+    const tokenType = isMfaReady ? 'admin_mfa_challenge' : 'admin_mfa_setup';
+    const mfaToken = this.jwtService.sign(
+      { sub: admin.id, type: tokenType, jti: crypto.randomUUID() },
+      { secret: accessSecret, expiresIn: isMfaReady ? '5m' : '10m' },
+    );
+
+    return {
+      success: true,
+      mfaRequired: true,
+      mfaEnrolled: isMfaReady,
+      mfaToken,
+      expiresInSeconds: isMfaReady ? 300 : 600,
+      admin: {
+        id: admin.id,
+        phone: admin.phone,
+        email: admin.email,
+        fullName: admin.fullName,
+        mfaEnabled: isMfaReady,
+      },
+    };
+  }
+
+  private verifyMfaJwt(
+    mfaToken: string,
+    expectedType: 'admin_mfa_challenge' | 'admin_mfa_setup',
+  ): string {
+    const { accessSecret } = this.getJwtSecrets();
+    let payload: any;
+    try {
+      payload = this.jwtService.verify(mfaToken, { secret: accessSecret });
+    } catch {
+      throw new UnauthorizedException('MFA session expired. Please sign in again.');
+    }
+    if (payload?.type !== expectedType || !payload?.sub) {
+      throw new UnauthorizedException('Invalid MFA token.');
+    }
+    return String(payload.sub);
+  }
+
+  async adminVerifyMfa(
+    dto: AdminMfaVerifyDto,
+    ipAddress?: string,
+    userAgent?: string,
+  ) {
+    const adminId = this.verifyMfaJwt(dto.mfaToken, 'admin_mfa_challenge');
+    const admin = await this.prisma.adminUser.findUnique({
+      where: { id: adminId },
+      include: { role: true },
+    });
+    if (!admin || !admin.isActive || !admin.mfaEnabled || !admin.mfaSecret) {
+      throw new ForbiddenException('Admin MFA is not enabled or account is inactive.');
+    }
+
+    const security = await this.getAdminMfaSecurityState(admin.id);
+    this.assertNotLockedOut(security);
+
+    const { accessSecret } = this.getJwtSecrets();
+    const trimmedCode = (dto.code || '').trim();
+    const isSixDigit = /^\d{6}$/.test(trimmedCode);
+
+    if (isSixDigit) {
+      const secretBase32 = decryptTotpSecret(admin.mfaSecret, accessSecret);
+      const totpResult = verifyTotpCode(secretBase32, trimmedCode, 1);
+      if (!totpResult.valid || totpResult.step === null) {
+        await this.recordAdminLoginFailure(
+          admin.id,
+          'ADMIN_MFA_VERIFY_FAILED',
+          ipAddress,
+        );
+        throw new UnauthorizedException('Invalid authenticator code.');
+      }
+      if (totpResult.step <= security.lastTotpStep) {
+        throw new UnauthorizedException(
+          'This authenticator code has already been used. Wait for the next 30-second code.',
+        );
+      }
+      await this.saveAdminMfaSecurityState(admin.id, {
+        ...security,
+        failedAttempts: 0,
+        lockedUntil: null,
+        lastTotpStep: totpResult.step,
+      });
+      return this.issueAdminSessionForUser({
+        admin,
+        action: 'ADMIN_PASSWORD_TOTP_LOGIN',
+        ipAddress,
+        userAgent,
+      });
+    }
+
+    const normalizedRec = normalizeRecoveryCode(trimmedCode);
+    if (normalizedRec.length < 8) {
+      await this.recordAdminLoginFailure(
+        admin.id,
+        'ADMIN_MFA_VERIFY_FAILED',
+        ipAddress,
+      );
+      throw new UnauthorizedException('Enter a valid 6-digit TOTP or recovery code.');
+    }
+
+    const candidateHash = hashRecoveryCode(normalizedRec, accessSecret);
+    const matchIndex = security.recoveryHashes.indexOf(candidateHash);
+    if (matchIndex === -1) {
+      await this.recordAdminLoginFailure(
+        admin.id,
+        'ADMIN_RECOVERY_CODE_FAILED',
+        ipAddress,
+      );
+      throw new UnauthorizedException('Invalid recovery code.');
+    }
+
+    const remainingHashes = [...security.recoveryHashes];
+    remainingHashes.splice(matchIndex, 1);
+    await this.saveAdminMfaSecurityState(admin.id, {
+      ...security,
+      failedAttempts: 0,
+      lockedUntil: null,
+      recoveryHashes: remainingHashes,
+    });
+
+    return this.issueAdminSessionForUser({
+      admin,
+      action: 'ADMIN_RECOVERY_CODE_LOGIN',
+      ipAddress,
+      userAgent,
+    });
+  }
+
+  async adminStartMfaSetup(mfaToken: string) {
+    const adminId = this.verifyMfaJwt(mfaToken, 'admin_mfa_setup');
+    return this.adminStartMfaEnrollment(adminId);
+  }
+
+  async adminStartMfaEnrollment(adminUserId: string) {
+    const admin = await this.prisma.adminUser.findUnique({
+      where: { id: adminUserId },
+    });
+    if (!admin || !admin.isActive) {
+      throw new ForbiddenException('Admin account is inactive or unavailable.');
+    }
+
+    const { accessSecret } = this.getJwtSecrets();
+    const secretBase32 = generateTotpSecret(20);
+    const encryptedPending = encryptTotpSecret(secretBase32, accessSecret);
+    const accountName = admin.email || admin.phone || admin.fullName;
+    const otpauthUri = buildOtpAuthUri({
+      secret: secretBase32,
+      issuer: 'SALADOVA Admin',
+      accountName,
+    });
+
+    await this.prisma.platformSetting.upsert({
+      where: { key: this.adminPendingMfaKey(admin.id) },
+      update: { value: encryptedPending },
+      create: {
+        key: this.adminPendingMfaKey(admin.id),
+        value: encryptedPending,
+        description: 'Encrypted pending TOTP secret prior to enrollment confirmation',
+      },
+    });
+
+    return {
+      success: true,
+      secret: secretBase32,
+      otpauthUri,
+      issuer: 'SALADOVA Admin',
+      accountName,
+    };
+  }
+
+  async adminConfirmMfaSetup(
+    mfaToken: string,
+    code: string,
+    ipAddress?: string,
+    userAgent?: string,
+  ) {
+    const adminId = this.verifyMfaJwt(mfaToken, 'admin_mfa_setup');
+    const enrollResult = await this.adminConfirmMfaEnrollment(
+      adminId,
+      code,
+      ipAddress,
+    );
+    const admin = await this.prisma.adminUser.findUnique({
+      where: { id: adminId },
+      include: { role: true },
+    });
+    const sessionResult = await this.issueAdminSessionForUser({
+      admin,
+      action: 'ADMIN_MFA_SETUP_AND_LOGIN',
+      ipAddress,
+      userAgent,
+    });
+    return {
+      ...sessionResult,
+      recoveryCodes: enrollResult.recoveryCodes,
+    };
+  }
+
+  async adminConfirmMfaEnrollment(
+    adminUserId: string,
+    code: string,
+    ipAddress?: string,
+  ) {
+    const admin = await this.prisma.adminUser.findUnique({
+      where: { id: adminUserId },
+    });
+    if (!admin || !admin.isActive) {
+      throw new ForbiddenException('Admin account is inactive or unavailable.');
+    }
+
+    const pendingRow = await this.prisma.platformSetting.findUnique({
+      where: { key: this.adminPendingMfaKey(admin.id) },
+    });
+    if (!pendingRow) {
+      throw new BadRequestException(
+        'No pending MFA enrollment found. Start enrollment first.',
+      );
+    }
+
+    const { accessSecret } = this.getJwtSecrets();
+    const secretBase32 = decryptTotpSecret(pendingRow.value, accessSecret);
+    const totpResult = verifyTotpCode(secretBase32, code, 1);
+    if (!totpResult.valid || totpResult.step === null) {
+      throw new UnauthorizedException(
+        'Invalid authenticator code. Check your device time and try again.',
+      );
+    }
+
+    const encryptedSecret = encryptTotpSecret(secretBase32, accessSecret);
+    const recoveryCodes = generateRecoveryCodes(8);
+    const recoveryHashes = recoveryCodes.map((rc) =>
+      hashRecoveryCode(rc, accessSecret),
+    );
+    const currentState = await this.getAdminMfaSecurityState(admin.id);
+
+    await this.prisma.$transaction([
+      this.prisma.adminUser.update({
+        where: { id: admin.id },
+        data: {
+          mfaEnabled: true,
+          mfaSecret: encryptedSecret,
+        },
+      }),
+      this.prisma.platformSetting.upsert({
+        where: { key: this.adminSecuritySettingKey(admin.id) },
+        update: {
+          value: JSON.stringify({
+            ...currentState,
+            failedAttempts: 0,
+            lockedUntil: null,
+            lastTotpStep: totpResult.step,
+            recoveryHashes,
+          }),
+        },
+        create: {
+          key: this.adminSecuritySettingKey(admin.id),
+          value: JSON.stringify({
+            failedAttempts: 0,
+            lockedUntil: null,
+            lastTotpStep: totpResult.step,
+            recoveryHashes,
+          }),
+          description: 'Admin MFA security state',
+        },
+      }),
+      this.prisma.platformSetting.delete({
+        where: { key: this.adminPendingMfaKey(admin.id) },
+      }),
+      this.prisma.auditLog.create({
+        data: {
+          adminUserId: admin.id,
+          action: 'ADMIN_MFA_ENROLLED',
+          resourceType: 'ADMIN_USER',
+          resourceId: admin.id,
+          ipAddress: ipAddress || null,
+        },
+      }),
+    ]);
+
+    return {
+      success: true,
+      mfaEnabled: true,
+      recoveryCodes,
     };
   }
 

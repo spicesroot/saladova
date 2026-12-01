@@ -261,6 +261,92 @@ class AdminApiClient {
     }
   }
 
+  Future<Map<String, dynamic>> loginAdminWithPassword(
+    String identifier,
+    String password,
+  ) async {
+    try {
+      final res = await _http.post(
+        Uri.parse('$baseUrl/auth/admin/login'),
+        headers: _jsonHeaders,
+        body: jsonEncode({
+          'identifier': identifier.trim(),
+          'password': password,
+        }),
+      );
+      return _decodeAndValidate(res);
+    } on AdminApiException {
+      rethrow;
+    } catch (e) {
+      throw AdminApiException('Unable to reach server: $e', isNetworkError: true);
+    }
+  }
+
+  Future<Map<String, dynamic>> verifyAdminMfa(
+    String mfaToken,
+    String code,
+  ) async {
+    try {
+      final res = await _http.post(
+        Uri.parse('$baseUrl/auth/admin/mfa/verify'),
+        headers: _jsonHeaders,
+        body: jsonEncode({'mfaToken': mfaToken, 'code': code.trim()}),
+      );
+      final data = _decodeAndValidate(res);
+      final tokens = data['tokens'] as Map<String, dynamic>?;
+      final access = tokens?['accessToken']?.toString();
+      final refresh = tokens?['refreshToken']?.toString();
+      if (access != null && access.isNotEmpty) {
+        setTokens(accessToken: access, refreshToken: refresh);
+      }
+      return data;
+    } on AdminApiException {
+      rethrow;
+    } catch (e) {
+      throw AdminApiException('Unable to verify MFA code: $e', isNetworkError: true);
+    }
+  }
+
+  Future<Map<String, dynamic>> startAdminMfaSetup(String mfaToken) async {
+    try {
+      final res = await _http.post(
+        Uri.parse('$baseUrl/auth/admin/mfa/setup/start'),
+        headers: _jsonHeaders,
+        body: jsonEncode({'mfaToken': mfaToken}),
+      );
+      return _decodeAndValidate(res);
+    } on AdminApiException {
+      rethrow;
+    } catch (e) {
+      throw AdminApiException('Unable to start MFA setup: $e', isNetworkError: true);
+    }
+  }
+
+  Future<Map<String, dynamic>> confirmAdminMfaSetup(
+    String mfaToken,
+    String code,
+  ) async {
+    try {
+      final res = await _http.post(
+        Uri.parse('$baseUrl/auth/admin/mfa/setup/confirm'),
+        headers: _jsonHeaders,
+        body: jsonEncode({'mfaToken': mfaToken, 'code': code.trim()}),
+      );
+      final data = _decodeAndValidate(res);
+      final tokens = data['tokens'] as Map<String, dynamic>?;
+      final access = tokens?['accessToken']?.toString();
+      final refresh = tokens?['refreshToken']?.toString();
+      if (access != null && access.isNotEmpty) {
+        setTokens(accessToken: access, refreshToken: refresh);
+      }
+      return data;
+    } on AdminApiException {
+      rethrow;
+    } catch (e) {
+      throw AdminApiException('Unable to confirm MFA setup: $e', isNetworkError: true);
+    }
+  }
+
   Future<Map<String, dynamic>> getAdminMe() => _authorizedGet('/auth/admin/me');
 
   Future<void> logoutAdmin() async {

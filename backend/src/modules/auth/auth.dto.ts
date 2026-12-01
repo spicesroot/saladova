@@ -85,3 +85,47 @@ export class AdminRefreshTokenDto {
   @IsString()
   refreshToken: string;
 }
+
+export class AdminPasswordLoginDto {
+  @IsNotEmpty()
+  @IsString()
+  identifier: string;
+
+  @IsNotEmpty()
+  @IsString()
+  password: string;
+}
+
+export class AdminMfaVerifyDto {
+  @IsNotEmpty()
+  @IsString()
+  mfaToken: string;
+
+  @IsNotEmpty()
+  @IsString()
+  code: string;
+}
+
+export class AdminMfaSetupStartDto {
+  @IsNotEmpty()
+  @IsString()
+  mfaToken: string;
+}
+
+export class AdminMfaSetupConfirmDto {
+  @IsNotEmpty()
+  @IsString()
+  mfaToken: string;
+
+  @IsNotEmpty()
+  @IsString()
+  @Length(6, 6)
+  code: string;
+}
+
+export class AdminMfaEnrollConfirmDto {
+  @IsNotEmpty()
+  @IsString()
+  @Length(6, 6)
+  code: string;
+}

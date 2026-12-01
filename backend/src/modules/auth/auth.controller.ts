@@ -9,6 +9,11 @@ import {
   AdminSendOtpDto,
   AdminVerifyOtpDto,
   AdminRefreshTokenDto,
+  AdminPasswordLoginDto,
+  AdminMfaVerifyDto,
+  AdminMfaSetupStartDto,
+  AdminMfaSetupConfirmDto,
+  AdminMfaEnrollConfirmDto,
 } from './auth.dto';
 import { JwtCustomerGuard } from '../../common/guards/jwt-customer.guard';
 import { AdminRbacGuard } from '../../common/guards/admin-rbac.guard';
@@ -101,5 +106,66 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   async getAdminProfile(@Req() req: any) {
     return this.authService.getAdminProfile(req.adminUser.sub);
+  }
+
+  @Post('admin/login')
+  @HttpCode(HttpStatus.OK)
+  async adminPasswordLogin(@Body() dto: AdminPasswordLoginDto, @Req() req: any) {
+    return this.authService.adminPasswordLogin(
+      dto,
+      req.ip,
+      req.headers?.['user-agent']?.toString(),
+    );
+  }
+
+  @Post('admin/mfa/verify')
+  @HttpCode(HttpStatus.OK)
+  async adminVerifyMfa(@Body() dto: AdminMfaVerifyDto, @Req() req: any) {
+    return this.authService.adminVerifyMfa(
+      dto,
+      req.ip,
+      req.headers?.['user-agent']?.toString(),
+    );
+  }
+
+  @Post('admin/mfa/setup/start')
+  @HttpCode(HttpStatus.OK)
+  async adminStartMfaSetup(@Body() dto: AdminMfaSetupStartDto) {
+    return this.authService.adminStartMfaSetup(dto.mfaToken);
+  }
+
+  @Post('admin/mfa/setup/confirm')
+  @HttpCode(HttpStatus.OK)
+  async adminConfirmMfaSetup(
+    @Body() dto: AdminMfaSetupConfirmDto,
+    @Req() req: any,
+  ) {
+    return this.authService.adminConfirmMfaSetup(
+      dto.mfaToken,
+      dto.code,
+      req.ip,
+      req.headers?.['user-agent']?.toString(),
+    );
+  }
+
+  @Post('admin/mfa/enroll/start')
+  @UseGuards(AdminRbacGuard)
+  @HttpCode(HttpStatus.OK)
+  async adminStartMfaEnrollment(@Req() req: any) {
+    return this.authService.adminStartMfaEnrollment(req.adminUser.sub);
+  }
+
+  @Post('admin/mfa/enroll/confirm')
+  @UseGuards(AdminRbacGuard)
+  @HttpCode(HttpStatus.OK)
+  async adminConfirmMfaEnrollment(
+    @Body() dto: AdminMfaEnrollConfirmDto,
+    @Req() req: any,
+  ) {
+    return this.authService.adminConfirmMfaEnrollment(
+      req.adminUser.sub,
+      dto.code,
+      req.ip,
+    );
   }
 }
