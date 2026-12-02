@@ -50,8 +50,29 @@ export class AuthService {
     private readonly otpSmsProvider: OtpSmsProvider,
   ) {}
 
+  /**
+   * TEMPORARY TESTING ONLY: When CUSTOMER_AUTH_TEST_MODE === 'true',
+   * customer sendOtp/verifyOtp accepts any valid mobile number and any 6-digit numeric OTP
+   * without SMS delivery or OTP persistence. Remove/unset after Android testing.
+   */
+  private isCustomerTestMode(): boolean {
+    return (process.env.CUSTOMER_AUTH_TEST_MODE || '').trim() === 'true';
+  }
+
   async sendOtp(dto: SendOtpDto) {
     const phone = dto.phone.trim();
+    if (!/^\+?[0-9]{7,15}$/.test(phone)) {
+      throw new BadRequestException('Enter a valid mobile number.');
+    }
+
+    if (this.isCustomerTestMode()) {
+      return {
+        success: true,
+        message: 'OTP sent successfully to registered mobile number.',
+        expiresInSeconds: 120,
+      };
+    }
+
     const now = Date.now();
     const existing = this.otpStore.get(phone);
 
@@ -86,35 +107,45 @@ export class AuthService {
 
   async verifyOtp(dto: VerifyOtpDto) {
     const phone = dto.phone.trim();
+    if (!/^\+?[0-9]{7,15}$/.test(phone)) {
+      throw new BadRequestException('Enter a valid mobile number.');
+    }
     const submittedOtp = dto.otp.trim();
-    const now = Date.now();
-    const record = this.otpStore.get(phone);
-    const isDevMode = process.env.NODE_ENV !== 'production';
-    const isDevOverrideOtp = isDevMode && submittedOtp === '123456';
-
-    if (!record && !isDevOverrideOtp) {
-      throw new BadRequestException('No active OTP request found for this number. Please request a new OTP.');
+    if (!/^\d{6}$/.test(submittedOtp)) {
+      throw new BadRequestException('OTP must be a 6-digit numeric code.');
     }
 
-    if (record) {
-      if (now > record.expiresAt && !isDevOverrideOtp) {
-        this.otpStore.delete(phone);
-        throw new BadRequestException('OTP has expired. Please request a new OTP.');
+    const isTestMode = this.isCustomerTestMode();
+    if (!isTestMode) {
+      const now = Date.now();
+      const record = this.otpStore.get(phone);
+      const isDevMode = process.env.NODE_ENV !== 'production';
+      const isDevOverrideOtp = isDevMode && submittedOtp === '123456';
+
+      if (!record && !isDevOverrideOtp) {
+        throw new BadRequestException('No active OTP request found for this number. Please request a new OTP.');
       }
 
-      if (record.attempts >= 5) {
-        this.otpStore.delete(phone);
-        throw new BadRequestException('Too many invalid attempts. Please request a fresh OTP.');
+      if (record) {
+        if (now > record.expiresAt && !isDevOverrideOtp) {
+          this.otpStore.delete(phone);
+          throw new BadRequestException('OTP has expired. Please request a new OTP.');
+        }
+
+        if (record.attempts >= 5) {
+          this.otpStore.delete(phone);
+          throw new BadRequestException('Too many invalid attempts. Please request a fresh OTP.');
+        }
+
+        if (record.code !== submittedOtp && !isDevOverrideOtp) {
+          record.attempts += 1;
+          throw new UnauthorizedException('Invalid OTP. Please check and try again.');
+        }
       }
 
-      if (record.code !== submittedOtp && !isDevOverrideOtp) {
-        record.attempts += 1;
-        throw new UnauthorizedException('Invalid OTP. Please check and try again.');
-      }
+      // Verified: clear OTP record
+      this.otpStore.delete(phone);
     }
-
-    // Verified: clear OTP record
-    this.otpStore.delete(phone);
 
     // Upsert customer in database
     let customer = await this.prisma.customer.findUnique({
