@@ -26,6 +26,7 @@ class _WebsiteHeroCarouselState extends State<WebsiteHeroCarousel> {
   late final PageController _pageController;
   Timer? _autoPlayTimer;
   int _currentIndex = 0;
+  bool _precachedInitial = false;
 
   List<WebsiteHeroBannerItem> get _visibleBanners {
     final active = widget.banners.where((b) => b.isVisible).toList()
@@ -38,6 +39,20 @@ class _WebsiteHeroCarouselState extends State<WebsiteHeroCarousel> {
     super.initState();
     _pageController = PageController();
     _startAutoPlay();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_precachedInitial) {
+      _precachedInitial = true;
+      final slides = _visibleBanners;
+      if (slides.isNotEmpty &&
+          !slides.first.imagePath.startsWith('http://') &&
+          !slides.first.imagePath.startsWith('https://')) {
+        precacheImage(AssetImage(slides.first.imagePath), context);
+      }
+    }
   }
 
   void _startAutoPlay() {
@@ -136,6 +151,8 @@ class _WebsiteHeroCarouselState extends State<WebsiteHeroCarousel> {
                     height: double.infinity,
                     fit: BoxFit.cover,
                     alignment: slide.imageAlignment,
+                    placeholder: const _HeroBackdropFallback(),
+                    errorWidget: const _HeroBackdropFallback(),
                   ),
                   IgnorePointer(
                     child: DecoratedBox(
@@ -387,6 +404,29 @@ class _WebsiteHeroCarouselState extends State<WebsiteHeroCarousel> {
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+class _HeroBackdropFallback extends StatelessWidget {
+  const _HeroBackdropFallback();
+
+  @override
+  Widget build(BuildContext context) {
+    return const SizedBox.expand(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              Color(0xFF1E1329),
+              Color(0xFF2D1940),
+              Color(0xFF1A2518),
+            ],
+          ),
+        ),
       ),
     );
   }

@@ -37,19 +37,34 @@ class _DashboardScreenState extends State<DashboardScreen> {
   void didUpdateWidget(DashboardScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.refreshToken != widget.refreshToken) {
-      _load();
+      _load(forceRefresh: true);
     }
   }
 
-  Future<void> _load() async {
-    setState(() => _isLoading = true);
+  Future<void> _load({bool forceRefresh = false}) async {
     final role = widget.session.currentRole ?? AdminRoleType.staff;
-    final snap = await _service.loadDashboard(role);
-    if (!mounted) return;
-    setState(() {
-      _snapshot = snap;
-      _isLoading = false;
-    });
+    if (!forceRefresh) {
+      final cached = _service.getFreshCachedSnapshot(role);
+      if (cached != null) {
+        setState(() {
+          _snapshot = cached;
+          _isLoading = false;
+        });
+        return;
+      }
+    }
+    setState(() => _isLoading = true);
+    await _service.loadDashboardProgressive(
+      role,
+      (snap) {
+        if (!mounted) return;
+        setState(() {
+          _snapshot = snap;
+          _isLoading = false;
+        });
+      },
+      forceRefresh: forceRefresh,
+    );
   }
 
   String _numDisplay(dynamic val, {String prefix = '', String unavailable = '—'}) {
