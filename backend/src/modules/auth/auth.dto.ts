@@ -87,9 +87,13 @@ export class AdminRefreshTokenDto {
 }
 
 export class AdminPasswordLoginDto {
-  @IsNotEmpty()
+  @IsOptional()
+  @IsEmail()
+  email?: string;
+
+  @IsOptional()
   @IsString()
-  identifier: string;
+  identifier?: string;
 
   @IsNotEmpty()
   @IsString()

@@ -138,29 +138,28 @@ async function runTests() {
     role: { name: 'Owner/Admin' },
   });
 
-  // 1. Login before MFA enrollment -> mfaEnrolled: false + setup token
+  // 1. Login before MFA enrollment -> issues direct session (mfaRequired: false, optional MFA)
   const login1 = await authService.adminPasswordLogin({
-    identifier: 'admin@saladova.com',
+    email: 'admin@saladova.com',
     password: 'StrongAdminPass#2026',
   });
-  assert.equal(login1.mfaRequired, true);
+  assert.equal(login1.mfaRequired, false);
   assert.equal(login1.mfaEnrolled, false);
-  assert.ok(login1.mfaToken);
+  assert.ok((login1 as any).tokens?.accessToken);
 
-  // 2. Start & Confirm TOTP enrollment
-  const setupStart = await authService.adminStartMfaSetup(login1.mfaToken);
+  // 2. Optional TOTP enrollment via authenticated AdminRbacGuard endpoint
+  const setupStart = await authService.adminStartMfaEnrollment(adminUsers[0].id);
   assert.ok(setupStart.secret);
   assert.ok(setupStart.otpauthUri.startsWith('otpauth://totp/'));
 
   const stepNow = Math.floor(Date.now() / 1000 / 30);
   const firstCode = computeTotpAtStep(setupStart.secret, stepNow);
-  const setupConfirm = await authService.adminConfirmMfaSetup(
-    login1.mfaToken,
+  const setupConfirm = await authService.adminConfirmMfaEnrollment(
+    adminUsers[0].id,
     firstCode,
   );
   assert.equal(setupConfirm.success, true);
   assert.equal(setupConfirm.recoveryCodes.length, 8);
-  assert.ok(setupConfirm.tokens.accessToken);
   assert.equal(adminUsers[0].mfaEnabled, true);
   assert.ok(String(adminUsers[0].mfaSecret).startsWith('v1:'));
 
@@ -168,34 +167,35 @@ async function runTests() {
   await assert.rejects(
     () =>
       authService.adminPasswordLogin({
-        identifier: '9876540000',
+        email: 'admin@saladova.com',
         password: 'WrongPassword!',
       }),
     UnauthorizedException,
   );
 
-  // 4. Valid phone login with MFA enrolled -> mfaEnrolled: true
+  // 4. Valid email login with MFA enrolled -> mfaRequired: true, mfaEnrolled: true
   const login2 = await authService.adminPasswordLogin({
-    identifier: '9876540000',
+    email: 'admin@saladova.com',
     password: 'StrongAdminPass#2026',
   });
+  assert.equal(login2.mfaRequired, true);
   assert.equal(login2.mfaEnrolled, true);
+  assert.ok(login2.mfaToken);
 
   // 5. TOTP replay prevention (reusing same stepNow code must fail)
   await assert.rejects(
     () =>
       authService.adminVerifyMfa({
-        mfaToken: login2.mfaToken,
+        mfaToken: login2.mfaToken!,
         code: firstCode,
       }),
     UnauthorizedException,
   );
 
-  // 6. Valid next-step TOTP succeeds
+  // 6. Valid recovery code succeeds
   const nextCode = computeTotpAtStep(setupStart.secret, stepNow + 1);
-  // Verify using stepNow + 1 directly via helper check or recovery code
   const recoveryLogin = await authService.adminVerifyMfa({
-    mfaToken: login2.mfaToken,
+    mfaToken: login2.mfaToken!,
     code: setupConfirm.recoveryCodes[0],
   });
   assert.equal(recoveryLogin.success, true);
@@ -205,7 +205,7 @@ async function runTests() {
   await assert.rejects(
     () =>
       authService.adminVerifyMfa({
-        mfaToken: login2.mfaToken,
+        mfaToken: login2.mfaToken!,
         code: setupConfirm.recoveryCodes[0],
       }),
     UnauthorizedException,

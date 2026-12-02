@@ -273,7 +273,7 @@ class AdminApiClient {
   }
 
   Future<Map<String, dynamic>> loginAdminWithPassword(
-    String identifier,
+    String email,
     String password,
   ) async {
     try {
@@ -281,11 +281,20 @@ class AdminApiClient {
         Uri.parse('$baseUrl/auth/admin/login'),
         headers: _jsonHeaders,
         body: jsonEncode({
-          'identifier': identifier.trim(),
+          'email': email.trim().toLowerCase(),
           'password': password,
         }),
       );
-      return _decodeAndValidate(res);
+      final data = _decodeAndValidate(res);
+      if (data['mfaRequired'] != true) {
+        final tokens = data['tokens'] as Map<String, dynamic>?;
+        final access = tokens?['accessToken']?.toString();
+        final refresh = tokens?['refreshToken']?.toString();
+        if (access != null && access.isNotEmpty) {
+          setTokens(accessToken: access, refreshToken: refresh);
+        }
+      }
+      return data;
     } on AdminApiException {
       rethrow;
     } catch (e) {

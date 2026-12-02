@@ -947,7 +947,11 @@ export class AuthService {
     ipAddress?: string,
     userAgent?: string,
   ) {
-    const admin = await this.findAdminByIdentifier(dto.identifier);
+    const rawIdentifier = (dto.email || dto.identifier || '').trim();
+    if (!rawIdentifier || !rawIdentifier.includes('@')) {
+      throw new BadRequestException('Enter your registered Admin email address.');
+    }
+    const admin = await this.findAdminByIdentifier(rawIdentifier);
     if (!admin) {
       throw new UnauthorizedException('Invalid Admin credentials.');
     }
@@ -984,26 +988,39 @@ export class AuthService {
       });
     }
 
-    const { accessSecret } = this.getJwtSecrets();
     const isMfaReady = Boolean(admin.mfaEnabled && admin.mfaSecret);
-    const tokenType = isMfaReady ? 'admin_mfa_challenge' : 'admin_mfa_setup';
+    if (!isMfaReady) {
+      const session = await this.issueAdminSessionForUser({
+        admin,
+        action: 'ADMIN_EMAIL_PASSWORD_LOGIN',
+        ipAddress,
+        userAgent,
+      });
+      return {
+        ...session,
+        mfaRequired: false,
+        mfaEnrolled: false,
+      };
+    }
+
+    const { accessSecret } = this.getJwtSecrets();
     const mfaToken = this.jwtService.sign(
-      { sub: admin.id, type: tokenType, jti: crypto.randomUUID() },
-      { secret: accessSecret, expiresIn: isMfaReady ? '5m' : '10m' },
+      { sub: admin.id, type: 'admin_mfa_challenge', jti: crypto.randomUUID() },
+      { secret: accessSecret, expiresIn: '5m' },
     );
 
     return {
       success: true,
       mfaRequired: true,
-      mfaEnrolled: isMfaReady,
+      mfaEnrolled: true,
       mfaToken,
-      expiresInSeconds: isMfaReady ? 300 : 600,
+      expiresInSeconds: 300,
       admin: {
         id: admin.id,
         phone: admin.phone,
         email: admin.email,
         fullName: admin.fullName,
-        mfaEnabled: isMfaReady,
+        mfaEnabled: true,
       },
     };
   }
