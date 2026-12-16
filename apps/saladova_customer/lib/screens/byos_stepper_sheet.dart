@@ -31,7 +31,7 @@ class ByosIngredientOption {
     this.fibre = 0.5,
     this.isInStock = true,
     this.maxPortions = 5,
-    this.imagePath = 'assets/images/ingredients/ingredient_baby_spinach.webp',
+    this.imagePath = '',
   });
 }
 
@@ -79,24 +79,22 @@ class _ByosStepperSheetState extends State<ByosStepperSheet> {
   String _saladName = 'My Custom Salad';
 
   // Multi-category browsing state (no wizard steps)
-  String _selectedCategoryKey = 'BASE';
+  String _selectedCategoryKey = '';
   int _saladQuantity = 1;
 
   // Selected ingredient quantities: ingredient id -> count
   final Map<String, int> _selectedQuantities = {};
 
-  // Dynamic backend-driven categories & ingredients (fallback defaults until loaded)
-  List<_ByosCategoryMeta> _categories = const [
-    _ByosCategoryMeta(key: 'BASE', label: 'Base', maxSelections: 2),
-  ];
-
+  // Dynamic backend-driven categories & ingredients
+  List<_ByosCategoryMeta> _categories = const [];
   List<ByosIngredientOption> _allIngredients = const [];
+  bool _isLoading = true;
+  String? _loadError;
 
   @override
   void initState() {
     super.initState();
     _nameController = TextEditingController(text: _saladName);
-    _applyRemoteConfig(ByosRemoteLoader.defaultConfig);
     _loadRemoteByosConfig();
   }
 
@@ -153,14 +151,23 @@ class _ByosStepperSheetState extends State<ByosStepperSheet> {
   }
 
   Future<void> _loadRemoteByosConfig() async {
+    setState(() {
+      _isLoading = true;
+      _loadError = null;
+    });
     try {
       final remote = await ByosRemoteLoader.load();
-      if (!mounted || remote.categories.isEmpty) return;
+      if (!mounted) return;
       setState(() {
         _applyRemoteConfig(remote);
+        _isLoading = false;
       });
     } catch (_) {
-      // Keep graceful state if offline
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+        _loadError = 'Unable to load ingredients. Please try again.';
+      });
     }
   }
 
@@ -517,9 +524,28 @@ class _ByosStepperSheetState extends State<ByosStepperSheet> {
 
           const Divider(height: 1, color: Color(0xFFECE7F4)),
 
-          // 3. SCROLLABLE CONTENT: SELECTED ITEMS + 6 TABS + INGREDIENT GRID
+          // 3. SCROLLABLE CONTENT: SELECTED ITEMS + CATEGORY TABS + INGREDIENT GRID
           Expanded(
-            child: SingleChildScrollView(
+            child: _isLoading && _categories.isEmpty
+                ? const Center(child: CircularProgressIndicator())
+                : (_loadError != null && _categories.isEmpty)
+                    ? Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              _loadError!,
+                              style: const TextStyle(color: AppColors.textMuted),
+                            ),
+                            const SizedBox(height: 12),
+                            FilledButton(
+                              onPressed: _loadRemoteByosConfig,
+                              child: const Text('Retry'),
+                            ),
+                          ],
+                        ),
+                      )
+                    : SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -968,8 +994,11 @@ class _ByosStepperSheetState extends State<ByosStepperSheet> {
 
   Widget _buildBottomActionBar() {
     final canAdd = _totalSelectedCount > 0;
+    final viewBottom = MediaQuery.viewPaddingOf(context).bottom;
+    final padBottom = MediaQuery.paddingOf(context).bottom;
+    final bottomInset = viewBottom > padBottom ? viewBottom : padBottom;
     return Container(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 18),
+      padding: EdgeInsets.fromLTRB(16, 12, 16, 14 + bottomInset),
       decoration: BoxDecoration(
         color: Colors.white,
         border: const Border(top: BorderSide(color: Color(0xFFECE7F4), width: 1.0)),

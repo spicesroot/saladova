@@ -187,8 +187,9 @@ class _ByosSettingsScreenState extends State<ByosSettingsScreen> {
                     mainAxisAlignment: MainAxisAlignment.end,
                     children: [
                       OutlinedButton(
-                        onPressed: () => context.go('/catalog/byos/categories'),
-                        child: const Text('Category Selection Limits'),
+                        onPressed: () =>
+                            context.go('/catalog/ingredient-library'),
+                        child: const Text('Ingredients & Toppings'),
                       ),
                       const SizedBox(width: AppSpacing.space2),
                       FilledButton(

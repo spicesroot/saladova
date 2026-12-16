@@ -7,6 +7,7 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
+import { AdminRbacGuard } from '../../common/guards/admin-rbac.guard';
 import * as bcrypt from 'bcryptjs';
 import * as crypto from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
@@ -729,6 +730,7 @@ export class AuthService {
 
   async adminLogout(sessionId: string, adminUserId: string, ipAddress?: string) {
     const now = new Date();
+    AdminRbacGuard.invalidateSession(sessionId);
     await this.prisma.$transaction([
       this.prisma.adminSession.updateMany({
         where: { id: sessionId, adminUserId, revokedAt: null },
@@ -933,7 +935,7 @@ export class AuthService {
         AuthService.ADMIN_REFRESH_EXPIRES_DAYS * 24 * 60 * 60 * 1000,
     );
 
-    await this.prisma.$transaction([
+    await Promise.all([
       this.prisma.adminSession.create({
         data: {
           id: sessionId,
@@ -1011,28 +1013,34 @@ export class AuthService {
       throw new UnauthorizedException('Invalid Admin credentials.');
     }
 
-    if (security.failedAttempts > 0 || security.lockedUntil !== null) {
-      await this.saveAdminMfaSecurityState(admin.id, {
-        ...security,
-        failedAttempts: 0,
-        lockedUntil: null,
-      });
-    }
+    const resetLockoutPromise =
+      security.failedAttempts > 0 || security.lockedUntil !== null
+        ? this.saveAdminMfaSecurityState(admin.id, {
+            ...security,
+            failedAttempts: 0,
+            lockedUntil: null,
+          })
+        : Promise.resolve();
 
     const isMfaReady = Boolean(admin.mfaEnabled && admin.mfaSecret);
     if (!isMfaReady) {
-      const session = await this.issueAdminSessionForUser({
-        admin,
-        action: 'ADMIN_EMAIL_PASSWORD_LOGIN',
-        ipAddress,
-        userAgent,
-      });
+      const [, session] = await Promise.all([
+        resetLockoutPromise,
+        this.issueAdminSessionForUser({
+          admin,
+          action: 'ADMIN_EMAIL_PASSWORD_LOGIN',
+          ipAddress,
+          userAgent,
+        }),
+      ]);
       return {
         ...session,
         mfaRequired: false,
         mfaEnrolled: false,
       };
     }
+
+    await resetLockoutPromise;
 
     const { accessSecret } = this.getJwtSecrets();
     const mfaToken = this.jwtService.sign(

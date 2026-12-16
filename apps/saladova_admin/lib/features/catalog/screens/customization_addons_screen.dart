@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:saladova_design_system/saladova_design_system.dart';
 import '../../../core/api/admin_api_exception.dart';
 import '../../../core/auth/admin_session_controller.dart';
@@ -52,8 +53,8 @@ class _AddOnDraft {
         'name': nameCtrl.text.trim(),
         'categoryKey': categoryKey,
         'websiteSubCategory': websiteSubCategory,
-        'grams': int.tryParse(gramsCtrl.text.trim()) ?? 40,
-        'price': double.tryParse(priceCtrl.text.trim()) ?? 35,
+        'grams': (int.tryParse(gramsCtrl.text.trim()) ?? 40).clamp(1, 100000),
+        'price': (double.tryParse(priceCtrl.text.trim()) ?? 0).clamp(0.0, 1000000.0),
         'imagePath': imageCtrl.text.trim(),
         'isVeg': isVeg,
         'displayOrder': order,
@@ -71,11 +72,17 @@ class _AddOnDraft {
 class CustomizationAddOnsScreen extends StatefulWidget {
   final AdminSessionController session;
   final int refreshToken;
+  final String? categoryId;
+  final String? categoryName;
+  final String? division;
 
   const CustomizationAddOnsScreen({
     super.key,
     required this.session,
     this.refreshToken = 0,
+    this.categoryId,
+    this.categoryName,
+    this.division,
   });
 
   @override
@@ -110,17 +117,31 @@ class _CustomizationAddOnsScreenState extends State<CustomizationAddOnsScreen> {
   bool _isLoading = true;
   bool _isSaving = false;
   String? _error;
+  late String _resolvedCategoryName;
+  int _nextTempId = 0;
+
+  bool get _isCategoryMode =>
+      widget.categoryId != null && widget.categoryId!.trim().isNotEmpty;
 
   @override
   void initState() {
     super.initState();
+    _resolvedCategoryName = (widget.categoryName ?? '').trim().isNotEmpty
+        ? widget.categoryName!.trim()
+        : 'Category';
     _load();
   }
 
   @override
   void didUpdateWidget(CustomizationAddOnsScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.refreshToken != widget.refreshToken) _load();
+    if (oldWidget.refreshToken != widget.refreshToken ||
+        oldWidget.categoryId != widget.categoryId) {
+      if ((widget.categoryName ?? '').trim().isNotEmpty) {
+        _resolvedCategoryName = widget.categoryName!.trim();
+      }
+      _load();
+    }
   }
 
   @override
@@ -137,7 +158,19 @@ class _CustomizationAddOnsScreenState extends State<CustomizationAddOnsScreen> {
       _error = null;
     });
     try {
-      final raw = await widget.session.apiClient.getCustomizationAddOns();
+      List<dynamic> raw;
+      if (_isCategoryMode) {
+        final res = await widget.session.apiClient
+            .getCategoryAddOns(widget.categoryId!);
+        final cat = res['category'] as Map<String, dynamic>?;
+        final catName = (cat?['name'] ?? '').toString().trim();
+        if (catName.isNotEmpty) {
+          _resolvedCategoryName = catName;
+        }
+        raw = (res['items'] as List<dynamic>?) ?? [];
+      } else {
+        raw = await widget.session.apiClient.getCustomizationAddOns();
+      }
       if (!mounted) return;
       setState(() {
         for (final i in _items) {
@@ -159,7 +192,9 @@ class _CustomizationAddOnsScreenState extends State<CustomizationAddOnsScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = 'Failed to load salad add-ons: $e';
+        _error = _isCategoryMode
+            ? 'Failed to load $_resolvedCategoryName ingredients & toppings: $e'
+            : 'Failed to load salad add-ons: $e';
         _isLoading = false;
       });
     }
@@ -167,13 +202,18 @@ class _CustomizationAddOnsScreenState extends State<CustomizationAddOnsScreen> {
 
   void _addItem() {
     setState(() {
-      _items.add(
+      _items.insert(
+        0,
         _AddOnDraft(
-          id: 'addon-${DateTime.now().millisecondsSinceEpoch}',
-          name: 'New Extra Topping',
+          id: 'addon-${DateTime.now().millisecondsSinceEpoch}-${_nextTempId++}',
+          name: _isCategoryMode
+              ? 'New $_resolvedCategoryName Item'
+              : 'New Extra Topping',
           grams: 40,
           price: 40,
-          imagePath: 'assets/images/ingredients/addon_broccoli.webp',
+          imagePath: _isCategoryMode
+              ? ''
+              : 'assets/images/ingredients/addon_broccoli.webp',
           categoryKey: _filterGroup == 'ALL' ? 'TOPPINGS' : _filterGroup,
           websiteSubCategory: 'FRESH_VEGGIES',
           isVeg: true,
@@ -181,13 +221,21 @@ class _CustomizationAddOnsScreenState extends State<CustomizationAddOnsScreen> {
         ),
       );
     });
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(
+          'New item added at top. Enter details, select group, and click Save & Publish.',
+        ),
+        duration: Duration(seconds: 2),
+      ),
+    );
   }
 
   Future<void> _save() async {
     for (final i in _items) {
       if (i.nameCtrl.text.trim().isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Every add-on must have a name.')),
+          const SnackBar(content: Text('Every item must have a name.')),
         );
         return;
       }
@@ -201,8 +249,15 @@ class _CustomizationAddOnsScreenState extends State<CustomizationAddOnsScreen> {
       for (var idx = 0; idx < _items.length; idx++) {
         payload.add(_items[idx].toPayload(idx + 1));
       }
-      final updated =
-          await widget.session.apiClient.updateCustomizationAddOns(payload);
+      final List<dynamic> updated;
+      if (_isCategoryMode) {
+        final res = await widget.session.apiClient
+            .updateCategoryAddOns(widget.categoryId!, payload);
+        updated = (res['items'] as List<dynamic>?) ?? [];
+      } else {
+        updated =
+            await widget.session.apiClient.updateCustomizationAddOns(payload);
+      }
       if (!mounted) return;
       setState(() {
         for (final i in _items) {
@@ -217,9 +272,11 @@ class _CustomizationAddOnsScreenState extends State<CustomizationAddOnsScreen> {
           );
       });
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        SnackBar(
           content: Text(
-            'Customize Your Salad add-ons published to Website, Android & iOS.',
+            _isCategoryMode
+                ? '$_resolvedCategoryName ingredients & toppings saved & published.'
+                : 'Customize Your Salad add-ons published to Website, Android & iOS.',
           ),
         ),
       );
@@ -228,7 +285,7 @@ class _CustomizationAddOnsScreenState extends State<CustomizationAddOnsScreen> {
       setState(() => _error = e.message);
     } catch (e) {
       if (!mounted) return;
-      setState(() => _error = 'Failed to save add-ons: $e');
+      setState(() => _error = 'Failed to save items: $e');
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
@@ -237,7 +294,11 @@ class _CustomizationAddOnsScreenState extends State<CustomizationAddOnsScreen> {
   @override
   Widget build(BuildContext context) {
     if (_isLoading) {
-      return const AdminLoadingView(label: 'Loading Customize Your Salad items...');
+      return AdminLoadingView(
+        label: _isCategoryMode
+            ? 'Loading $_resolvedCategoryName ingredients & toppings...'
+            : 'Loading Customize Your Salad items...',
+      );
     }
 
     final filtered = _filterGroup == 'ALL'
@@ -254,27 +315,48 @@ class _CustomizationAddOnsScreenState extends State<CustomizationAddOnsScreen> {
             alignment: WrapAlignment.spaceBetween,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              const Column(
+              Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Customize Your Salad — Extra Toppings & Add-Ons',
-                    style: TextStyle(
+                    _isCategoryMode
+                        ? '$_resolvedCategoryName — Ingredients & Toppings'
+                        : 'Customize Your Salad — Extra Toppings & Add-Ons',
+                    style: const TextStyle(
                       fontSize: 20,
                       fontWeight: FontWeight.w700,
                       color: AppColors.darkCharcoal,
                     ),
                   ),
-                  SizedBox(height: 4),
+                  const SizedBox(height: 4),
                   Text(
-                    'Manage Extra Toppings, Extra Protein, Extra Cheese, Extra Fruits & Nuts, and Extra Dips across Website & Mobile Apps.',
-                    style: TextStyle(fontSize: 13, color: AppColors.textMuted),
+                    _isCategoryMode
+                        ? 'Manage independent ingredients and toppings exclusively for $_resolvedCategoryName.'
+                        : 'Manage Extra Toppings, Extra Protein, Extra Cheese, Extra Fruits & Nuts, and Extra Dips across Website & Mobile Apps.',
+                    style: const TextStyle(
+                      fontSize: 13,
+                      color: AppColors.textMuted,
+                    ),
                   ),
                 ],
               ),
               Wrap(
                 spacing: 8,
+                runSpacing: 8,
                 children: [
+                  if (_isCategoryMode)
+                    OutlinedButton.icon(
+                      onPressed: () {
+                        final divQuery = (widget.division ?? '').trim().isNotEmpty
+                            ? '&division=${Uri.encodeComponent(widget.division!.trim())}'
+                            : '';
+                        context.go(
+                          '/catalog/products?categoryId=${widget.categoryId}$divQuery',
+                        );
+                      },
+                      icon: const Icon(Icons.arrow_back_rounded, size: 18),
+                      label: Text('Back to $_resolvedCategoryName'),
+                    ),
                   OutlinedButton.icon(
                     onPressed: _addItem,
                     icon: const Icon(Icons.add_rounded, size: 18),
@@ -290,10 +372,11 @@ class _CustomizationAddOnsScreenState extends State<CustomizationAddOnsScreen> {
             ],
           ),
           const SizedBox(height: AppSpacing.space3),
-          const CatalogInfoNotice(
+          CatalogInfoNotice(
             icon: Icons.tune_outlined,
-            text:
-                'All 26 existing Customize Your Salad items are pre-populated. Weight (g/ml), price, veg/non-veg status, and images sync live to Website & Mobile.',
+            text: _isCategoryMode
+                ? 'Each category maintains its own independent ingredients & toppings collection. Changes saved here apply only to $_resolvedCategoryName.'
+                : 'All 26 existing Customize Your Salad items are pre-populated. Weight (g/ml), price, veg/non-veg status, and images sync live to Website & Mobile.',
           ),
           const SizedBox(height: AppSpacing.space3),
           if (_error != null) ...[
@@ -322,188 +405,300 @@ class _CustomizationAddOnsScreenState extends State<CustomizationAddOnsScreen> {
               }),
             ],
           ),
-          const SizedBox(height: AppSpacing.space4),
-          ...filtered.map((item) {
-            final idx = _items.indexOf(item);
-            return Container(
-              key: ValueKey(item.id),
-              margin: const EdgeInsets.only(bottom: AppSpacing.space3),
-              padding: const EdgeInsets.all(AppSpacing.space4),
-              decoration: BoxDecoration(
-                color: AppColors.pureWhite,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: AppColors.borderSubtle),
+          const SizedBox(height: AppSpacing.space3),
+          if (filtered.isEmpty)
+            AdminEmptyState(
+              icon: Icons.tune_rounded,
+              title: _items.isEmpty
+                  ? 'No ingredients or toppings in $_resolvedCategoryName yet'
+                  : 'No items in this group',
+              subtitle: _items.isEmpty
+                  ? 'Add independent ingredients and toppings for $_resolvedCategoryName. They will stay completely separate from other categories.'
+                  : 'Switch filter or add a new item to this group.',
+              action: OutlinedButton.icon(
+                onPressed: _addItem,
+                icon: const Icon(Icons.add_rounded, size: 18),
+                label: const Text('Add Topping / Add-On'),
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Text(
-                        '#${idx + 1} · ${item.nameCtrl.text}',
-                        style: const TextStyle(fontWeight: FontWeight.w700),
+            )
+          else
+            LayoutBuilder(
+            builder: (context, constraints) {
+              final isTwoColumn = constraints.maxWidth >= 900;
+              const spacing = 12.0;
+              final cardWidth = isTwoColumn
+                  ? (constraints.maxWidth - spacing) / 2
+                  : constraints.maxWidth;
+
+              return Wrap(
+                spacing: spacing,
+                runSpacing: spacing,
+                children: filtered.map((item) {
+                  final idx = _items.indexOf(item);
+                  return SizedBox(
+                    width: cardWidth,
+                    child: Container(
+                      key: ValueKey(item.id),
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: AppColors.pureWhite,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: AppColors.borderSubtle),
                       ),
-                      const Spacer(),
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text('Veg', style: TextStyle(fontSize: 12)),
-                          Switch(
-                            value: item.isVeg,
-                            onChanged: (v) => setState(() => item.isVeg = v),
+                          Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 7, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: AppColors.lavenderLight,
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  '#${idx + 1}',
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.brandPurple,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  item.nameCtrl.text.trim().isEmpty
+                                      ? 'New Topping'
+                                      : item.nameCtrl.text.trim(),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.darkCharcoal,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              const Text('Veg', style: TextStyle(fontSize: 11.5)),
+                              SizedBox(
+                                height: 26,
+                                child: FittedBox(
+                                  fit: BoxFit.contain,
+                                  child: Switch(
+                                    materialTapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
+                                    value: item.isVeg,
+                                    onChanged: (v) =>
+                                        setState(() => item.isVeg = v),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              const Text('Active',
+                                  style: TextStyle(fontSize: 11.5)),
+                              SizedBox(
+                                height: 26,
+                                child: FittedBox(
+                                  fit: BoxFit.contain,
+                                  child: Switch(
+                                    materialTapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
+                                    value: item.isActive,
+                                    onChanged: (v) =>
+                                        setState(() => item.isActive = v),
+                                  ),
+                                ),
+                              ),
+                              IconButton(
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(
+                                    minWidth: 26, minHeight: 26),
+                                onPressed: idx > 0
+                                    ? () => setState(() {
+                                          final moved = _items.removeAt(idx);
+                                          _items.insert(idx - 1, moved);
+                                        })
+                                    : null,
+                                icon: const Icon(Icons.arrow_upward_rounded,
+                                    size: 16),
+                              ),
+                              IconButton(
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(
+                                    minWidth: 26, minHeight: 26),
+                                onPressed: idx < _items.length - 1
+                                    ? () => setState(() {
+                                          final moved = _items.removeAt(idx);
+                                          _items.insert(idx + 1, moved);
+                                        })
+                                    : null,
+                                icon: const Icon(Icons.arrow_downward_rounded,
+                                    size: 16),
+                              ),
+                              IconButton(
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(
+                                    minWidth: 26, minHeight: 26),
+                                onPressed: () => setState(() {
+                                  final removed = _items.removeAt(idx);
+                                  removed.dispose();
+                                }),
+                                icon: const Icon(
+                                  Icons.delete_outline,
+                                  size: 16,
+                                  color: AppColors.coral,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          AdminImageUploadField(
+                            apiClient: widget.session.apiClient,
+                            controller: item.imageCtrl,
+                            folder: 'byos',
+                            label: 'Topping Image',
+                            compact: true,
+                          ),
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              Expanded(
+                                flex: 2,
+                                child: TextFormField(
+                                  controller: item.nameCtrl,
+                                  style: const TextStyle(fontSize: 13),
+                                  decoration: const InputDecoration(
+                                    labelText: 'Topping Name',
+                                    isDense: true,
+                                    contentPadding: EdgeInsets.symmetric(
+                                        horizontal: 10, vertical: 10),
+                                    border: OutlineInputBorder(),
+                                  ),
+                                  onChanged: (_) => setState(() {}),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: TextFormField(
+                                  controller: item.gramsCtrl,
+                                  keyboardType: TextInputType.number,
+                                  style: const TextStyle(fontSize: 13),
+                                  decoration: const InputDecoration(
+                                    labelText: 'Weight (g/ml)',
+                                    isDense: true,
+                                    contentPadding: EdgeInsets.symmetric(
+                                        horizontal: 10, vertical: 10),
+                                    border: OutlineInputBorder(),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: TextFormField(
+                                  controller: item.priceCtrl,
+                                  keyboardType: TextInputType.number,
+                                  style: const TextStyle(fontSize: 13),
+                                  decoration: const InputDecoration(
+                                    labelText: 'Price (₹)',
+                                    isDense: true,
+                                    contentPadding: EdgeInsets.symmetric(
+                                        horizontal: 10, vertical: 10),
+                                    border: OutlineInputBorder(),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: DropdownButtonFormField<String>(
+                                  isExpanded: true,
+                                  initialValue: _mobileGroups.any(
+                                          (g) => g['value'] == item.categoryKey)
+                                      ? item.categoryKey
+                                      : 'TOPPINGS',
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    color: AppColors.darkCharcoal,
+                                  ),
+                                  decoration: const InputDecoration(
+                                    labelText: 'Mobile Group',
+                                    isDense: true,
+                                    contentPadding: EdgeInsets.symmetric(
+                                        horizontal: 10, vertical: 9),
+                                    border: OutlineInputBorder(),
+                                  ),
+                                  items: _mobileGroups
+                                      .map(
+                                        (g) => DropdownMenuItem<String>(
+                                          value: g['value'],
+                                          child: Text(
+                                            g['label']!,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                      )
+                                      .toList(),
+                                  onChanged: (v) {
+                                    if (v != null) {
+                                      setState(() => item.categoryKey = v);
+                                    }
+                                  },
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: DropdownButtonFormField<String>(
+                                  isExpanded: true,
+                                  initialValue: _websiteSubCategories.any((s) =>
+                                          s['value'] == item.websiteSubCategory)
+                                      ? item.websiteSubCategory
+                                      : 'FRESH_VEGGIES',
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    color: AppColors.darkCharcoal,
+                                  ),
+                                  decoration: const InputDecoration(
+                                    labelText: 'Website Subcategory',
+                                    isDense: true,
+                                    contentPadding: EdgeInsets.symmetric(
+                                        horizontal: 10, vertical: 9),
+                                    border: OutlineInputBorder(),
+                                  ),
+                                  items: _websiteSubCategories
+                                      .map(
+                                        (s) => DropdownMenuItem<String>(
+                                          value: s['value'],
+                                          child: Text(
+                                            s['label']!,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                      )
+                                      .toList(),
+                                  onChanged: (v) {
+                                    if (v != null) {
+                                      setState(
+                                          () => item.websiteSubCategory = v);
+                                    }
+                                  },
+                                ),
+                              ),
+                            ],
                           ),
                         ],
                       ),
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Text('Active', style: TextStyle(fontSize: 12)),
-                          Switch(
-                            value: item.isActive,
-                            onChanged: (v) => setState(() => item.isActive = v),
-                          ),
-                        ],
-                      ),
-                      IconButton(
-                        onPressed: idx > 0
-                            ? () => setState(() {
-                                  final moved = _items.removeAt(idx);
-                                  _items.insert(idx - 1, moved);
-                                })
-                            : null,
-                        icon: const Icon(Icons.arrow_upward_rounded, size: 18),
-                      ),
-                      IconButton(
-                        onPressed: idx < _items.length - 1
-                            ? () => setState(() {
-                                  final moved = _items.removeAt(idx);
-                                  _items.insert(idx + 1, moved);
-                                })
-                            : null,
-                        icon: const Icon(Icons.arrow_downward_rounded, size: 18),
-                      ),
-                      IconButton(
-                        onPressed: () => setState(() {
-                          final removed = _items.removeAt(idx);
-                          removed.dispose();
-                        }),
-                        icon: const Icon(
-                          Icons.delete_outline,
-                          size: 18,
-                          color: AppColors.coral,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: AppSpacing.space2),
-                  AdminImageUploadField(
-                    apiClient: widget.session.apiClient,
-                    controller: item.imageCtrl,
-                    folder: 'byos',
-                    label: 'Topping Image',
-                  ),
-                  const SizedBox(height: AppSpacing.space3),
-                  Row(
-                    children: [
-                      Expanded(
-                        flex: 2,
-                        child: TextFormField(
-                          controller: item.nameCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Topping Name',
-                            isDense: true,
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: AppSpacing.space2),
-                      Expanded(
-                        child: TextFormField(
-                          controller: item.gramsCtrl,
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(
-                            labelText: 'Weight (g/ml)',
-                            isDense: true,
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: AppSpacing.space2),
-                      Expanded(
-                        child: TextFormField(
-                          controller: item.priceCtrl,
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(
-                            labelText: 'Price (₹)',
-                            isDense: true,
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: AppSpacing.space3),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: DropdownButtonFormField<String>(
-                          initialValue: _mobileGroups.any(
-                                  (g) => g['value'] == item.categoryKey)
-                              ? item.categoryKey
-                              : 'TOPPINGS',
-                          decoration: const InputDecoration(
-                            labelText: 'Mobile Group',
-                            isDense: true,
-                            border: OutlineInputBorder(),
-                          ),
-                          items: _mobileGroups
-                              .map(
-                                (g) => DropdownMenuItem<String>(
-                                  value: g['value'],
-                                  child: Text(g['label']!),
-                                ),
-                              )
-                              .toList(),
-                          onChanged: (v) {
-                            if (v != null) {
-                              setState(() => item.categoryKey = v);
-                            }
-                          },
-                        ),
-                      ),
-                      const SizedBox(width: AppSpacing.space3),
-                      Expanded(
-                        child: DropdownButtonFormField<String>(
-                          initialValue: _websiteSubCategories.any(
-                                  (s) => s['value'] == item.websiteSubCategory)
-                              ? item.websiteSubCategory
-                              : 'FRESH_VEGGIES',
-                          decoration: const InputDecoration(
-                            labelText: 'Website Subcategory',
-                            isDense: true,
-                            border: OutlineInputBorder(),
-                          ),
-                          items: _websiteSubCategories
-                              .map(
-                                (s) => DropdownMenuItem<String>(
-                                  value: s['value'],
-                                  child: Text(s['label']!),
-                                ),
-                              )
-                              .toList(),
-                          onChanged: (v) {
-                            if (v != null) {
-                              setState(() => item.websiteSubCategory = v);
-                            }
-                          },
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            );
-          }),
+                    ),
+                  );
+                }).toList(),
+              );
+            },
+          ),
         ],
       ),
     );

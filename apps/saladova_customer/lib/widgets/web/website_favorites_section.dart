@@ -7,17 +7,30 @@ import '../../models/website_section_config.dart';
 /// Four pure circular category images in a centered row + single refined shared brand statement underneath.
 class WebsiteFavoritesSection extends StatelessWidget {
   final WebsiteFavoritesSectionConfig config;
+  final bool hasLiveSync;
   final ValueChanged<String> onSelectFreshFoodCategory;
   final VoidCallback onSelectByos;
 
   const WebsiteFavoritesSection({
     super.key,
     this.config = WebsiteFavoritesSectionConfig.defaults,
+    this.hasLiveSync = false,
     required this.onSelectFreshFoodCategory,
     required this.onSelectByos,
   });
 
   void _handleCategoryTap(WebsiteFavoriteCategoryItemConfig item) {
+    final codeUpper = item.code.trim().toUpperCase();
+    if (item.destination == WebsiteFavoriteDestination.buildYourOwnSalad ||
+        codeUpper == 'BYOS' ||
+        codeUpper == 'BUILD_YOUR_OWN_SALAD') {
+      onSelectByos();
+      return;
+    }
+    if (codeUpper.isNotEmpty) {
+      onSelectFreshFoodCategory(codeUpper);
+      return;
+    }
     switch (item.destination) {
       case WebsiteFavoriteDestination.freshFoodSalads:
         onSelectFreshFoodCategory('SALADS');
@@ -27,6 +40,9 @@ class WebsiteFavoritesSection extends StatelessWidget {
         break;
       case WebsiteFavoriteDestination.freshFoodSandwiches:
         onSelectFreshFoodCategory('SANDWICHES');
+        break;
+      case WebsiteFavoriteDestination.freshFoodCategory:
+        onSelectFreshFoodCategory('SALADS');
         break;
       case WebsiteFavoriteDestination.buildYourOwnSalad:
         onSelectByos();
@@ -40,6 +56,9 @@ class WebsiteFavoritesSection extends StatelessWidget {
 
     final visibleItems = config.categories.where((c) => c.isVisible).toList()
       ..sort((a, b) => a.displayOrder.compareTo(b.displayOrder));
+    if (visibleItems.isEmpty && hasLiveSync) {
+      return const SizedBox.shrink();
+    }
     final items = visibleItems.isNotEmpty
         ? visibleItems
         : WebsiteFavoritesSectionConfig.defaults.categories;

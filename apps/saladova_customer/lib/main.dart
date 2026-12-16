@@ -9,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'models/cart_item.dart';
 import 'models/catalog_item.dart';
 import 'models/website_banner_config.dart';
+import 'models/website_section_config.dart';
 import 'screens/product_detail_sheet.dart';
 import 'screens/product_customization_sheet.dart';
 import 'screens/byos_stepper_sheet.dart';
@@ -42,6 +43,7 @@ import 'widgets/web/website_homepage_brand_signature.dart';
 import 'widgets/web/website_hot_picks_section.dart';
 import 'widgets/web/website_natural_products_showcase.dart';
 import 'widgets/web/website_page_shell.dart';
+import 'widgets/web/website_promotional_banner.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -122,7 +124,10 @@ class MainLayoutScreen extends StatefulWidget {
 }
 
 class _MainLayoutScreenState extends State<MainLayoutScreen>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+  static const Duration _catalogRefreshCooldown = Duration(seconds: 45);
+  DateTime? _lastCatalogSyncAt;
+  Future<void>? _catalogRefreshInFlight;
   int _currentNavIndex = 0;
   String _orderCategory = 'SALADS';
   String _orderDietFilter = 'ALL';
@@ -164,8 +169,10 @@ class _MainLayoutScreenState extends State<MainLayoutScreen>
   String _deliveryEligibilityMessage = 'Delivery available for Fresh Food & Natural Products.';
 
   List<WebsiteHeroBannerItem> _desktopHeroBanners = WebsiteHeroBanners.defaults;
+  WebsiteFavoritesSectionConfig? _mobileFavoritesConfig;
+  bool _hasLiveFavoritesConfig = false;
   List<WebsiteHeroBannerItem> _mobileHeroBanners = WebsiteHeroBanners.mobileDefaults;
-  List<CatalogProduct> _catalogProducts = CatalogData.sampleProducts;
+  List<CatalogProduct> _catalogProducts = const [];
   List<CatalogCategory> _catalogCategories = const [
     CatalogCategory(
       id: 'cat-salads',
@@ -335,6 +342,8 @@ class _MainLayoutScreenState extends State<MainLayoutScreen>
       _selectedDeliveryAddress = _savedAddresses.first;
     }
 
+    SaladovaImage.configureApiOriginFromBaseUrl(_apiClient.baseUrl);
+    WidgetsBinding.instance.addObserver(this);
     _sessionManager.addListener(_onSessionChanged);
     _heroPageController = PageController();
     _startHeroTimer();
@@ -436,6 +445,7 @@ class _MainLayoutScreenState extends State<MainLayoutScreen>
             final isDesktop = MediaQuery.of(ctx).size.width >= 1024;
             return SaladsCategoryScreen(
               products: _catalogProducts,
+              categories: _catalogCategories,
               cartItems: _cartItems,
               onAddToCart: _addProductToCart,
               onRemoveCartItem: _removeCartItem,
@@ -505,21 +515,22 @@ class _MainLayoutScreenState extends State<MainLayoutScreen>
     } catch (_) {}
 
     try {
-      final catsRaw = await _apiClient.getCategories();
-      if (catsRaw.isNotEmpty && mounted) {
+      final results = await Future.wait([
+        _apiClient.getCategories(),
+        _apiClient.getProducts(),
+      ]);
+      final catsRaw = results[0];
+      final prods = results[1];
+      if (mounted) {
         setState(() {
           _catalogCategories = catsRaw
               .map((c) => CatalogCategory.fromJson(c as Map<String, dynamic>))
               .toList();
-        });
-      }
-    } catch (_) {}
-
-    try {
-      final prods = await _apiClient.getProducts();
-      if (prods.isNotEmpty && mounted) {
-        setState(() {
-          _catalogProducts = prods.map((p) => CatalogProduct.fromApiJson(p as Map<String, dynamic>)).toList();
+          _catalogLoadedFromApi = true;
+          _catalogProducts = prods
+              .map((p) => CatalogProduct.fromApiJson(p as Map<String, dynamic>))
+              .toList();
+          _lastCatalogSyncAt = DateTime.now();
         });
       }
     } catch (_) {}
@@ -542,6 +553,18 @@ class _MainLayoutScreenState extends State<MainLayoutScreen>
         setState(() {
           if (parsedDesktop.isNotEmpty) _desktopHeroBanners = parsedDesktop;
           if (parsedMobile.isNotEmpty) _mobileHeroBanners = parsedMobile;
+        });
+      }
+    } catch (_) {}
+
+    try {
+      final sections = await _apiClient.getWebsiteSections();
+      if (mounted && sections['favorites'] is Map<String, dynamic>) {
+        setState(() {
+          _mobileFavoritesConfig = WebsiteFavoritesSectionConfig.fromJson(
+            sections['favorites'] as Map<String, dynamic>,
+          );
+          _hasLiveFavoritesConfig = true;
         });
       }
     } catch (_) {}
@@ -781,7 +804,53 @@ class _MainLayoutScreenState extends State<MainLayoutScreen>
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _refreshCatalogIfStale();
+    }
+  }
+
+  Future<void> _refreshCatalogIfStale() {
+    if (_catalogRefreshInFlight != null) return _catalogRefreshInFlight!;
+    final last = _lastCatalogSyncAt;
+    if (last != null &&
+        DateTime.now().difference(last) < _catalogRefreshCooldown) {
+      return Future.value();
+    }
+
+    final future = () async {
+      try {
+        final results = await Future.wait([
+          _apiClient.getCategories(),
+          _apiClient.getProducts(),
+        ]);
+        final catsRaw = results[0];
+        final prodsRaw = results[1];
+        if (!mounted) return;
+        setState(() {
+          _catalogCategories = catsRaw
+              .map((c) => CatalogCategory.fromJson(c as Map<String, dynamic>))
+              .toList();
+          _catalogProducts = prodsRaw
+              .map((p) => CatalogProduct.fromApiJson(p as Map<String, dynamic>))
+              .toList();
+          _catalogLoadedFromApi = true;
+          _lastCatalogSyncAt = DateTime.now();
+        });
+      } catch (_) {
+        // Preserve existing catalog state on transient network errors.
+      } finally {
+        _catalogRefreshInFlight = null;
+      }
+    }();
+
+    _catalogRefreshInFlight = future;
+    return future;
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _sessionManager.removeListener(_onSessionChanged);
     _heroTimer?.cancel();
     _heroPageController.dispose();
@@ -1584,11 +1653,11 @@ class _MainLayoutScreenState extends State<MainLayoutScreen>
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Image.asset(
+                    SaladovaImage.asset(
                       'assets/images/logo/saladova_logo.png',
                       height: 38,
                       fit: BoxFit.contain,
-                      errorBuilder: (_, __, ___) => Container(
+                      errorWidget: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
                         decoration: BoxDecoration(
                           color: AppColors.digitalLavender,
@@ -2099,8 +2168,13 @@ class _MainLayoutScreenState extends State<MainLayoutScreen>
               builder: (ctx, _) => WebsiteFavoritesSection(
                 key: _saladsForYouKey,
                 config: WebsiteAppStore.instance.favoritesConfig,
+                hasLiveSync: WebsiteAppStore.instance.hasSyncedSections,
                 onSelectFreshFoodCategory: (catCode) {
-                  switch (catCode.toUpperCase()) {
+                  final upper = catCode.trim().toUpperCase();
+                  switch (upper) {
+                    case 'SALADS':
+                      Navigator.of(ctx).pushNamed('/salads');
+                      break;
                     case 'BEVERAGES':
                       Navigator.of(ctx).pushNamed('/beverages');
                       break;
@@ -2108,7 +2182,9 @@ class _MainLayoutScreenState extends State<MainLayoutScreen>
                       Navigator.of(ctx).pushNamed('/sandwiches');
                       break;
                     default:
-                      Navigator.of(ctx).pushNamed('/salads');
+                      Navigator.of(ctx).pushNamed(
+                        '/catalog/${Uri.encodeComponent(upper.toLowerCase())}',
+                      );
                       break;
                   }
                 },
@@ -2200,6 +2276,7 @@ class _MainLayoutScreenState extends State<MainLayoutScreen>
               ),
             ),
 
+            const WebsitePromotionalBannerSection(),
             const WebsiteHomepageGreenBrandSignature(),
             const WebsiteGlobalFooter(),
           ] else
@@ -2626,66 +2703,103 @@ class _MainLayoutScreenState extends State<MainLayoutScreen>
   // C. CHOOSE YOUR FAVORITES (Admin-Managed Category Discovery)
   // -------------------------------------------------------------
   Widget _buildSaladsForYouSection(bool isDesktop) {
-    final favoritesCategories = _catalogCategories.where((c) {
-      final code = c.code.toUpperCase();
-      return code == 'SALADS' || code == 'BEVERAGES' || code == 'SANDWICHES' || code == 'BYOS' || code == 'BUILD_YOUR_OWN_SALAD';
-    }).toList();
-
-    final saladsCat = favoritesCategories.firstWhere(
-      (c) => c.code.toUpperCase() == 'SALADS',
-      orElse: () => const CatalogCategory(
-        id: 'cat-salads',
-        code: 'SALADS',
-        name: 'Salads',
-        description: 'Gourmet nutrient-dense superfood salads',
-        imageUrl: 'assets/images/categories/salad.jpg',
-        displayOrder: 1,
-        productCount: 4,
-      ),
-    );
-
-    final beveragesCat = favoritesCategories.firstWhere(
-      (c) => c.code.toUpperCase() == 'BEVERAGES',
-      orElse: () => const CatalogCategory(
-        id: 'cat-beverages',
-        code: 'BEVERAGES',
-        name: 'Beverages',
-        description: 'Cold-pressed prebiotic tonics & fresh herbal elixirs',
-        imageUrl: 'assets/images/categories/beverages.jpg',
-        displayOrder: 2,
-        productCount: 2,
-      ),
-    );
-
-    final sandwichesCat = favoritesCategories.firstWhere(
-      (c) => c.code.toUpperCase() == 'SANDWICHES',
-      orElse: () => const CatalogCategory(
-        id: 'cat-sandwiches',
-        code: 'SANDWICHES',
-        name: 'Sandwiches',
-        description: 'Artisanal sourdough & wholesome multigrain sandwiches',
-        imageUrl: 'assets/images/categories/cat_healthy_bowls.png',
-        displayOrder: 3,
-        productCount: 2,
-      ),
-    );
-
     final screenWidth = MediaQuery.of(context).size.width;
-    final circleDiameter = isDesktop ? 120.0 : (screenWidth < 375 ? 74.0 : 80.0);
+    final maxDiameter = isDesktop ? 120.0 : (screenWidth < 375 ? 74.0 : 80.0);
     final gapBetweenCircles = isDesktop ? 16.0 : (screenWidth < 375 ? 8.0 : 10.0);
-    final gapToByos = isDesktop ? 22.0 : (screenWidth < 375 ? 12.0 : 14.0);
     final fontSize = isDesktop ? 15.0 : 12.0;
     final labelSpacing = isDesktop ? 10.0 : 8.0;
+
+    final liveFav = _hasLiveFavoritesConfig ? _mobileFavoritesConfig : null;
+    if (liveFav != null && !liveFav.isVisible) {
+      return const SizedBox.shrink();
+    }
+
+    final eyebrowText = (liveFav?.eyebrow ?? 'CHOOSE YOUR').trim().isNotEmpty
+        ? liveFav!.eyebrow
+        : 'CHOOSE YOUR';
+    final headingText = (liveFav?.heading ?? 'favorites').trim().isNotEmpty
+        ? liveFav!.heading.toLowerCase()
+        : 'favorites';
+
+    final List<CatalogCategory> displayCats = [];
+    if (liveFav != null) {
+      final visibleCards = liveFav.categories.where((c) => c.isVisible).toList()
+        ..sort((a, b) => a.displayOrder.compareTo(b.displayOrder));
+      if (visibleCards.isEmpty) {
+        return const SizedBox.shrink();
+      }
+      for (final item in visibleCards) {
+        final codeUpper = item.code.trim().toUpperCase();
+        final isByos =
+            item.destination == WebsiteFavoriteDestination.buildYourOwnSalad ||
+                codeUpper == 'BYOS' ||
+                codeUpper == 'BUILD_YOUR_OWN_SALAD';
+        if (isByos) {
+          displayCats.add(
+            CatalogCategory(
+              id: item.id,
+              code: 'BYOS',
+              name: item.title.trim().isNotEmpty
+                  ? item.title.trim()
+                  : 'Build Your Own Salad',
+              description: '',
+              imageUrl: item.imagePath.trim().isNotEmpty
+                  ? item.imagePath.trim()
+                  : 'assets/images/categories/byos.jpg',
+              displayOrder: item.displayOrder,
+              productCount: 0,
+            ),
+          );
+        } else {
+          final matchedCat = _catalogCategories.cast<CatalogCategory?>().firstWhere(
+                (c) =>
+                    (item.categoryId != null && c!.id == item.categoryId) ||
+                    c!.code.toUpperCase() == codeUpper,
+                orElse: () => null,
+              );
+          displayCats.add(
+            CatalogCategory(
+              id: matchedCat?.id ?? item.categoryId ?? item.id,
+              code: matchedCat?.code ?? item.code,
+              name: matchedCat?.name ?? item.title,
+              description: matchedCat?.description ?? '',
+              imageUrl: item.imagePath.trim().isNotEmpty
+                  ? item.imagePath.trim()
+                  : matchedCat?.imageUrl,
+              displayOrder: item.displayOrder,
+              productCount: matchedCat?.productCount ?? 0,
+            ),
+          );
+        }
+      }
+    } else {
+      // Initial pre-sync state while live categories load
+      final favoritesCategories = _catalogCategories.where((c) {
+        final code = c.code.toUpperCase();
+        return code == 'SALADS' || code == 'BEVERAGES' || code == 'SANDWICHES';
+      }).toList();
+      displayCats.addAll(favoritesCategories);
+      displayCats.add(
+        const CatalogCategory(
+          id: 'cat-byos',
+          code: 'BYOS',
+          name: 'Build Your Own Salad',
+          description: '',
+          imageUrl: 'assets/images/categories/byos.jpg',
+          displayOrder: 99,
+          productCount: 0,
+        ),
+      );
+    }
 
     return Column(
       key: _saladsForYouKey,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         // 1. SECTION HEADING — Two-Level Typography
-        // "CHOOSE YOUR" in dark charcoal (#272139)
-        const Text(
-          'CHOOSE YOUR',
-          style: TextStyle(
+        Text(
+          eyebrowText,
+          style: const TextStyle(
             fontFamily: 'Poppins',
             fontSize: 13,
             fontWeight: FontWeight.w700,
@@ -2694,12 +2808,11 @@ class _MainLayoutScreenState extends State<MainLayoutScreen>
           ),
         ),
         const SizedBox(height: 2),
-        // "favorites" — lowercase display heading
-        const Text(
-          'favorites',
+        Text(
+          headingText,
           maxLines: 1,
           overflow: TextOverflow.visible,
-          style: TextStyle(
+          style: const TextStyle(
             fontFamily: 'Poppins',
             fontSize: 48,
             fontWeight: FontWeight.w900,
@@ -2710,62 +2823,31 @@ class _MainLayoutScreenState extends State<MainLayoutScreen>
         ),
         const SizedBox(height: AppSpacing.space6),
 
-        // 2. CATEGORY PRESENTATION — Fresh Food Categories in horizontal scroll or row:
-        // Salads, Beverages & Sandwiches on the left, BYOS on the right
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          clipBehavior: Clip.none,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // 1. Salads (Perfect circle)
-              SizedBox(
-                width: circleDiameter,
-                child: _buildCircularCategoryItem(
-                  saladsCat,
-                  diameter: circleDiameter,
-                  fontSize: fontSize,
-                  labelSpacing: labelSpacing,
-                ),
-              ),
-              SizedBox(width: gapBetweenCircles),
-
-              // 2. Beverages (Perfect circle)
-              SizedBox(
-                width: circleDiameter,
-                child: _buildCircularCategoryItem(
-                  beveragesCat,
-                  diameter: circleDiameter,
-                  fontSize: fontSize,
-                  labelSpacing: labelSpacing,
-                ),
-              ),
-              SizedBox(width: gapBetweenCircles),
-
-              // 3. Sandwiches (Perfect circle)
-              SizedBox(
-                width: circleDiameter,
-                child: _buildCircularCategoryItem(
-                  sandwichesCat,
-                  diameter: circleDiameter,
-                  fontSize: fontSize,
-                  labelSpacing: labelSpacing,
-                ),
-              ),
-              SizedBox(width: gapToByos),
-
-              // 4. Build Your Own Salad (Wide rectangular layout)
-              SizedBox(
-                width: isDesktop ? 180 : 130,
-                child: _buildByosCategoryCard(
-                  isDesktop: isDesktop,
-                  height: circleDiameter,
-                  fontSize: fontSize,
-                  labelSpacing: labelSpacing,
-                ),
-              ),
-            ],
-          ),
+        // 2. CATEGORY PRESENTATION — 4 circular categories per row, 5th+ wraps to next row
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final slotWidth =
+                (constraints.maxWidth - (gapBetweenCircles * 3)) / 4;
+            final circleDiameter = math.min(maxDiameter, slotWidth);
+            return Wrap(
+              spacing: gapBetweenCircles,
+              runSpacing: 16.0,
+              children: displayCats.map((cat) {
+                return SizedBox(
+                  width: slotWidth,
+                  child: Center(
+                    child: _buildCircularCategoryItem(
+                      cat,
+                      diameter: circleDiameter,
+                      fontSize: fontSize,
+                      labelSpacing: labelSpacing,
+                      thinBorder: true,
+                    ),
+                  ),
+                );
+              }).toList(),
+            );
+          },
         ),
       ],
     );
@@ -2776,8 +2858,13 @@ class _MainLayoutScreenState extends State<MainLayoutScreen>
     required double height,
     required double fontSize,
     required double labelSpacing,
+    String title = 'Build Your Own Salad',
+    String imagePath = 'assets/images/categories/byos.jpg',
   }) {
     final cornerRadius = height / 2;
+    final resolvedImg = imagePath.trim().isNotEmpty
+        ? imagePath.trim()
+        : 'assets/images/categories/byos.jpg';
 
     return InkWell(
       onTap: _openByosStepper,
@@ -2815,17 +2902,11 @@ class _MainLayoutScreenState extends State<MainLayoutScreen>
                 padding: const EdgeInsets.all(2.5),
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(cornerRadius > 2.5 ? cornerRadius - 2.5 : cornerRadius),
-                  child: Image.asset(
-                    'assets/images/categories/byos.jpg',
+                  child: SaladovaImage(
+                    path: resolvedImg,
                     fit: BoxFit.cover,
                     width: double.infinity,
                     height: double.infinity,
-                    errorBuilder: (_, __, ___) => SaladovaImage.asset(
-                      'assets/images/categories/byos.jpg',
-                      fit: BoxFit.cover,
-                      width: double.infinity,
-                      height: double.infinity,
-                    ),
                   ),
                 ),
               ),
@@ -2837,7 +2918,7 @@ class _MainLayoutScreenState extends State<MainLayoutScreen>
           SizedBox(
             height: 38,
             child: Text(
-              'Build Your Own Salad',
+              title.trim().isNotEmpty ? title : 'Build Your Own Salad',
               style: TextStyle(
                 fontFamily: 'Poppins',
                 fontSize: fontSize,
@@ -2861,6 +2942,7 @@ class _MainLayoutScreenState extends State<MainLayoutScreen>
     required double diameter,
     double fontSize = 16.0,
     double labelSpacing = 12.0,
+    bool thinBorder = false,
   }) {
     final isSalads = cat.code == 'SALADS';
     final isBeverages = cat.code == 'BEVERAGES';
@@ -2872,7 +2954,9 @@ class _MainLayoutScreenState extends State<MainLayoutScreen>
     final isOil = cat.code == 'OIL';
 
     final String imageUrl;
-    if (isBeverages) {
+    if (cat.imageUrl != null && cat.imageUrl!.trim().isNotEmpty) {
+      imageUrl = cat.imageUrl!.trim();
+    } else if (isBeverages) {
       imageUrl = 'assets/images/categories/beverages.jpg';
     } else if (isSalads) {
       imageUrl = 'assets/images/categories/salad.jpg';
@@ -2889,16 +2973,18 @@ class _MainLayoutScreenState extends State<MainLayoutScreen>
     } else if (isOil) {
       imageUrl = 'assets/images/categories/cat_oil.png';
     } else {
-      imageUrl = cat.imageUrl ?? 'assets/images/categories/salad.jpg';
+      imageUrl = 'assets/images/categories/salad.jpg';
     }
 
-    final double innerPadding = (isBeverages || isSandwiches)
-        ? 2.5
-        : (isSalads
-            ? 0.0
-            : (isSpices
-                ? (diameter > 100 ? 4.0 : 3.0)
-                : (isByos ? (diameter > 100 ? 4.0 : 3.0) : (diameter > 100 ? 10.0 : 6.0))));
+    final double innerPadding = thinBorder
+        ? 1.5
+        : (isBeverages || isSandwiches)
+            ? 2.5
+            : (isSalads
+                ? 0.0
+                : (isSpices
+                    ? (diameter > 100 ? 4.0 : 3.0)
+                    : (isByos ? (diameter > 100 ? 4.0 : 3.0) : (diameter > 100 ? 10.0 : 6.0))));
 
     final String displayName;
     if (isByos) {
@@ -2921,13 +3007,7 @@ class _MainLayoutScreenState extends State<MainLayoutScreen>
 
     return InkWell(
       onTap: () {
-        if (isSalads) {
-          _navigateToFreshFoodCategory('SALADS');
-        } else if (isBeverages) {
-          _navigateToFreshFoodCategory('BEVERAGES');
-        } else if (isSandwiches) {
-          _navigateToFreshFoodCategory('SANDWICHES');
-        } else if (isByos) {
+        if (isByos) {
           _openByosStepper();
         } else if (isVinegar) {
           _navigateToCategory('VINEGAR', title: 'NATURAL LIVING VINEGARS');
@@ -2938,7 +3018,7 @@ class _MainLayoutScreenState extends State<MainLayoutScreen>
         } else if (isOil) {
           _navigateToCategory('OIL', title: 'COLD-PRESSED NATURAL OILS');
         } else {
-          _navigateToCategory(cat.code, title: cat.name.toUpperCase());
+          _navigateToFreshFoodCategory(cat.code);
         }
       },
       borderRadius: BorderRadius.circular(diameter / 2),
@@ -2957,7 +3037,7 @@ class _MainLayoutScreenState extends State<MainLayoutScreen>
               color: AppColors.pureWhite,
               border: Border.all(
                 color: const Color(0xFFE5E7EB),
-                width: 0.8,
+                width: thinBorder ? 0.6 : 0.8,
               ),
               boxShadow: [
                 BoxShadow(
@@ -2974,22 +3054,18 @@ class _MainLayoutScreenState extends State<MainLayoutScreen>
                 padding: EdgeInsets.all(innerPadding),
                 child: innerPadding > 0
                     ? ClipOval(
-                        child: Image.asset(
-                          imageUrl,
-                          fit: (isSalads || isBeverages) ? BoxFit.cover : BoxFit.contain,
-                          errorBuilder: (_, __, ___) => SaladovaImage.asset(
-                            imageUrl,
-                            fit: (isSalads || isBeverages) ? BoxFit.cover : BoxFit.contain,
-                          ),
+                        child: SaladovaImage(
+                          path: imageUrl,
+                          fit: (thinBorder || isSalads || isBeverages)
+                              ? BoxFit.cover
+                              : BoxFit.contain,
                         ),
                       )
-                    : Image.asset(
-                        imageUrl,
-                        fit: (isSalads || isBeverages) ? BoxFit.cover : BoxFit.contain,
-                        errorBuilder: (_, __, ___) => SaladovaImage.asset(
-                          imageUrl,
-                          fit: (isSalads || isBeverages) ? BoxFit.cover : BoxFit.contain,
-                        ),
+                    : SaladovaImage(
+                        path: imageUrl,
+                        fit: (thinBorder || isSalads || isBeverages)
+                            ? BoxFit.cover
+                            : BoxFit.contain,
                       ),
               ),
             ),
@@ -3382,21 +3458,23 @@ class _MainLayoutScreenState extends State<MainLayoutScreen>
     );
   }
 
+  bool _catalogLoadedFromApi = false;
+
   List<CatalogProduct> _collectNaturalProducts() {
     final naturalProds = <CatalogProduct>[];
     final seenIds = <String>{};
 
     for (final p in _catalogProducts) {
-      if (p.isNaturalProduct && seenIds.add(p.id)) {
+      final matchesNaturalCategory = _catalogCategories.any(
+        (c) =>
+            c.code.trim().toUpperCase() == p.category.trim().toUpperCase() &&
+            c.division == 'NATURAL_PRODUCTS',
+      );
+      if ((p.isNaturalProduct || matchesNaturalCategory) && seenIds.add(p.id)) {
         naturalProds.add(p);
       }
     }
 
-    for (final p in CatalogData.sampleProducts) {
-      if (p.isNaturalProduct && seenIds.add(p.id)) {
-        naturalProds.add(p);
-      }
-    }
     return naturalProds;
   }
 
@@ -4039,6 +4117,7 @@ class _MainLayoutScreenState extends State<MainLayoutScreen>
   Widget _buildOrderTab(bool isDesktop) {
     return SaladsCategoryScreen(
       products: _catalogProducts,
+      categories: _catalogCategories,
       cartItems: _cartItems,
       onAddToCart: _addProductToCart,
       onRemoveCartItem: _removeCartItem,

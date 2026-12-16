@@ -13,3 +13,4 @@ export 'src/components/buttons.dart';
 export 'src/components/cards.dart';
 export 'src/components/badges.dart';
 export 'src/components/image_loader.dart';
+export 'src/components/saladova_notification.dart';

@@ -1,6 +1,6 @@
 name: saladova_customer
 description: SALADOVA Single Codebase Customer Application (Web, Android, iOS)
-version: 1.0.0
+version: 1.0.1+2
 publish_to: 'none'
 
 environment:
@@ -42,6 +42,7 @@ flutter:
     - assets/images/website/banner2.jpg
     - assets/images/website/banner3.jpg
     - assets/images/website/banner4.jpg
+    - assets/images/website/cta-offer.jpg
 
   fonts:
     - family: Poppins

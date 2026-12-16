@@ -21,6 +21,7 @@ import 'product_customization_sheet.dart';
 /// 5. Operates in standalone mode (with back button) or embedded mode (in bottom navigation Order tab).
 class SaladsCategoryScreen extends StatefulWidget {
   final List<CatalogProduct> products;
+  final List<CatalogCategory> categories;
   final List<CartItem> cartItems;
   final Function(CatalogProduct, int) onAddToCart;
   final Function(CartItem)? onRemoveCartItem;
@@ -40,6 +41,7 @@ class SaladsCategoryScreen extends StatefulWidget {
   const SaladsCategoryScreen({
     super.key,
     required this.products,
+    this.categories = const <CatalogCategory>[],
     required this.cartItems,
     required this.onAddToCart,
     this.onRemoveCartItem,
@@ -140,13 +142,23 @@ class _SaladsCategoryScreenState extends State<SaladsCategoryScreen> {
     }
   }
 
-  bool get _isNaturalCategory => const {
-        'VINEGAR',
-        'SPICES',
-        'SAUCE',
-        'OIL',
-        'SPICES_ROOTS',
-      }.contains(_selectedCategory.toUpperCase());
+  bool get _isNaturalCategory {
+    final upper = _selectedCategory.toUpperCase();
+    if (const {
+      'VINEGAR',
+      'SPICES',
+      'SAUCE',
+      'OIL',
+      'SPICES_ROOTS',
+    }.contains(upper)) {
+      return true;
+    }
+    return widget.categories.any(
+      (c) =>
+          c.code.trim().toUpperCase() == upper &&
+          c.division == 'NATURAL_PRODUCTS',
+    );
+  }
 
   List<CatalogProduct> _getCategoryProducts(String categoryCode) {
     final code = categoryCode.toUpperCase();
@@ -163,20 +175,14 @@ class _SaladsCategoryScreenState extends State<SaladsCategoryScreen> {
         return p.category == 'BEVERAGES' || p.name.toLowerCase().contains('elixir') || p.name.toLowerCase().contains('tonic');
       } else if (code == 'SANDWICHES') {
         return p.category == 'SANDWICHES' || p.name.toLowerCase().contains('sandwich') || p.name.toLowerCase().contains('panini') || p.name.toLowerCase().contains('club');
-      } else {
-        // SALADS / Default Fresh Food
+      } else if (code == 'SALADS') {
         final isSalad = p.category == 'SALADS' ||
             p.category == 'READY_SALADS' ||
             p.category == 'HEALTHY_BOWLS' ||
-            p.category == 'CHEF_MEALS' ||
-            (!p.isSpicesRoots &&
-                p.category != 'VINEGAR' &&
-                p.category != 'SPICES' &&
-                p.category != 'BEVERAGES' &&
-                p.category != 'SANDWICHES' &&
-                p.category != 'OIL' &&
-                p.category != 'SAUCE');
+            p.category == 'CHEF_MEALS';
         return isSalad;
+      } else {
+        return p.category.toUpperCase() == code;
       }
     }).toList();
   }
@@ -371,6 +377,20 @@ class _SaladsCategoryScreenState extends State<SaladsCategoryScreen> {
                       count: oilCount,
                       icon: Icons.opacity_outlined,
                     ),
+                    ...widget.categories
+                        .where((c) =>
+                            c.division == 'NATURAL_PRODUCTS' &&
+                            !const {'VINEGAR', 'SPICES', 'SAUCE', 'OIL'}
+                                .contains(c.code.toUpperCase()))
+                        .map((c) => Padding(
+                              padding: const EdgeInsets.only(left: 6),
+                              child: _categoryTabPill(
+                                code: c.code.toUpperCase(),
+                                label: c.name,
+                                count: _getCategoryProducts(c.code).length,
+                                icon: Icons.kitchen_outlined,
+                              ),
+                            )),
                   ],
                 ),
               ),
@@ -404,6 +424,20 @@ class _SaladsCategoryScreenState extends State<SaladsCategoryScreen> {
                       count: sandwichesCount,
                       icon: Icons.lunch_dining_outlined,
                     ),
+                    ...widget.categories
+                        .where((c) =>
+                            c.division == 'FRESH_FOOD' &&
+                            !const {'SALADS', 'BEVERAGES', 'SANDWICHES'}
+                                .contains(c.code.toUpperCase()))
+                        .map((c) => Padding(
+                              padding: const EdgeInsets.only(left: 6),
+                              child: _categoryTabPill(
+                                code: c.code.toUpperCase(),
+                                label: c.name,
+                                count: _getCategoryProducts(c.code).length,
+                                icon: Icons.restaurant_menu_outlined,
+                              ),
+                            )),
                   ],
                 ),
               ),

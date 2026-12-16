@@ -111,14 +111,9 @@ class _ByosOverviewScreenState extends State<ByosOverviewScreen> {
                 spacing: AppSpacing.space2,
                 children: [
                   OutlinedButton.icon(
-                    onPressed: () => context.go('/catalog/byos/categories'),
-                    icon: const Icon(Icons.category_outlined, size: 16),
-                    label: const Text('Categories'),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: () => context.go('/catalog/byos/ingredients'),
+                    onPressed: () => context.go('/catalog/ingredient-library'),
                     icon: const Icon(Icons.eco_outlined, size: 16),
-                    label: const Text('Ingredients'),
+                    label: const Text('Ingredients & Toppings'),
                   ),
                   FilledButton.icon(
                     onPressed: () => context.go('/catalog/byos/settings'),
@@ -217,7 +212,7 @@ class _ByosOverviewScreenState extends State<ByosOverviewScreen> {
                       ),
                     ),
                     OutlinedButton(
-                      onPressed: () => context.go('/catalog/byos/ingredients'),
+                      onPressed: () => context.go('/catalog/ingredient-library'),
                       child: const Text('Manage Ingredients'),
                     ),
                   ],

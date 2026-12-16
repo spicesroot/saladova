@@ -96,14 +96,18 @@ class _ProductCustomizationSheetState extends State<ProductCustomizationSheet> {
   /// Key: add-on item id, Value: quantity (0 = unselected).
   final Map<String, int> _selectedAddOnCounts = {};
 
-  // Category definitions: exactly 5 categories per user requirements
-  static const List<Map<String, String>> _categories = [
-    {'key': 'TOPPINGS', 'label': 'Extra Toppings'},
-    {'key': 'PROTEIN', 'label': 'Extra Protein'},
-    {'key': 'CHEESE', 'label': 'Extra Cheese'},
-    {'key': 'FRUITS_NUTS', 'label': 'Extra Fruits & Nuts'},
-    {'key': 'DIPS', 'label': 'Extra Dips'},
-  ];
+  List<Map<String, String>> get _categories {
+    final base = <Map<String, String>>[
+      if (_effectiveAddOns.any((a) => a.categoryKey == 'VEGGIES'))
+        {'key': 'VEGGIES', 'label': 'Extra Veggies'},
+      {'key': 'TOPPINGS', 'label': 'Extra Toppings'},
+      {'key': 'PROTEIN', 'label': 'Extra Protein'},
+      {'key': 'CHEESE', 'label': 'Extra Cheese'},
+      {'key': 'FRUITS_NUTS', 'label': 'Extra Fruits & Nuts'},
+      {'key': 'DIPS', 'label': 'Extra Dips'},
+    ];
+    return base;
+  }
 
   /// Master list of all available optional add-on items across the 6 categories.
   static const List<CustomizationAddOnItem> _allAddOns = [
@@ -332,19 +336,56 @@ class _ProductCustomizationSheetState extends State<ProductCustomizationSheet> {
 
   /// Filters add-on items for the selected category.
   /// In accordance with Section 3, items already included in the selected salad are excluded.
-  List<CustomizationAddOnItem> get _effectiveAddOns =>
+  List<CustomizationAddOnItem> get _baseAddOns =>
       ProductCustomizationSheet.liveAddOns.isNotEmpty
           ? ProductCustomizationSheet.liveAddOns
           : _allAddOns;
 
+  List<CustomizationAddOnItem> get _effectiveAddOns {
+    final recipeAddOns = widget.product.ingredientBreakdown
+        .where((ing) =>
+            (ing.grams > 0 || ing.extraPrice > 0) &&
+            (ing.groupKey.isNotEmpty || ing.extraPrice > 0))
+        .map((ing) {
+      final matched = _baseAddOns
+          .where((a) => a.name.toLowerCase() == ing.name.toLowerCase())
+          .firstOrNull;
+      return CustomizationAddOnItem(
+        id: ing.id.isNotEmpty
+            ? ing.id
+            : (matched?.id ?? 'recipe-${ing.name.toLowerCase()}'),
+        name: ing.name,
+        categoryKey: ing.groupKey.isNotEmpty
+            ? ing.groupKey
+            : (matched?.categoryKey ?? 'TOPPINGS'),
+        grams: ing.grams > 0 ? ing.grams : (matched?.grams ?? 50),
+        price: ing.extraPrice,
+        imagePath: (ing.imagePath != null && ing.imagePath!.isNotEmpty)
+            ? ing.imagePath!
+            : (matched?.imagePath ?? ''),
+      );
+    }).toList();
+    if (recipeAddOns.isNotEmpty) {
+      return recipeAddOns;
+    }
+    return _baseAddOns;
+  }
+
   List<CustomizationAddOnItem> _getFilteredAddOns() {
+    final recipeFiltered = _effectiveAddOns
+        .where((addon) => addon.categoryKey == _selectedCategoryKey)
+        .toList();
+    if (widget.product.ingredientBreakdown.any((ing) =>
+        (ing.grams > 0 || ing.extraPrice > 0) &&
+        (ing.groupKey.isNotEmpty || ing.extraPrice > 0))) {
+      return recipeFiltered;
+    }
+
     final assignedIds = widget.product.assignedAddOnIds;
     if (assignedIds.isNotEmpty) {
       final assignedSet = assignedIds.toSet();
-      return _effectiveAddOns
-          .where((addon) =>
-              addon.categoryKey == _selectedCategoryKey &&
-              assignedSet.contains(addon.id))
+      return recipeFiltered
+          .where((addon) => assignedSet.contains(addon.id))
           .toList();
     }
 
@@ -1072,20 +1113,27 @@ class _ProductCustomizationSheetState extends State<ProductCustomizationSheet> {
           // -------------------------------------------------------------
           // 9. FIXED BOTTOM ACTION AREA (Quantity Stepper + Add to Bag Button)
           // -------------------------------------------------------------
-          Container(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              border: const Border(top: BorderSide(color: Color(0xFFECE7F4), width: 1.0)),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.05),
-                  blurRadius: 10,
-                  offset: const Offset(0, -3),
+          Builder(
+            builder: (context) {
+              final viewBottom = MediaQuery.viewPaddingOf(context).bottom;
+              final padBottom = MediaQuery.paddingOf(context).bottom;
+              final bottomInset = viewBottom > padBottom ? viewBottom : padBottom;
+              return Container(
+                padding: EdgeInsets.fromLTRB(20, 12, 20, 16 + bottomInset),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  border: const Border(
+                    top: BorderSide(color: Color(0xFFECE7F4), width: 1.0),
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.05),
+                      blurRadius: 10,
+                      offset: const Offset(0, -3),
+                    ),
+                  ],
                 ),
-              ],
-            ),
-            child: Row(
+                child: Row(
               children: [
                 // A. Quantity Selector Stepper
                 Container(
@@ -1171,6 +1219,8 @@ class _ProductCustomizationSheetState extends State<ProductCustomizationSheet> {
                 ),
               ],
             ),
+          );
+            },
           ),
         ],
       ),

@@ -75,6 +75,120 @@ class _HeroSlideDraft {
   }
 }
 
+class _PromoBannerDraft {
+  final String id;
+  final TextEditingController imageCtrl;
+  final TextEditingController badgeCtrl;
+  final TextEditingController headlineCtrl;
+  final TextEditingController descriptionCtrl;
+  final TextEditingController offerPctCtrl;
+  final TextEditingController couponCtrl;
+  final TextEditingController androidLabelCtrl;
+  final TextEditingController androidUrlCtrl;
+  final TextEditingController iosLabelCtrl;
+  final TextEditingController iosUrlCtrl;
+  final TextEditingController startDateCtrl;
+  final TextEditingController endDateCtrl;
+  String placement;
+  bool isActive;
+
+  _PromoBannerDraft({
+    required this.id,
+    required String backgroundImageUrl,
+    required String badgeLabel,
+    required String headline,
+    required String description,
+    required int offerPercentage,
+    required String couponCode,
+    required String androidButtonLabel,
+    required String androidUrl,
+    required String iosButtonLabel,
+    required String iosUrl,
+    required String startDate,
+    required String endDate,
+    required this.placement,
+    required this.isActive,
+  })  : imageCtrl = TextEditingController(text: backgroundImageUrl),
+        badgeCtrl = TextEditingController(text: badgeLabel),
+        headlineCtrl = TextEditingController(text: headline),
+        descriptionCtrl = TextEditingController(text: description),
+        offerPctCtrl = TextEditingController(text: offerPercentage.toString()),
+        couponCtrl = TextEditingController(text: couponCode),
+        androidLabelCtrl = TextEditingController(text: androidButtonLabel),
+        androidUrlCtrl = TextEditingController(text: androidUrl),
+        iosLabelCtrl = TextEditingController(text: iosButtonLabel),
+        iosUrlCtrl = TextEditingController(text: iosUrl),
+        startDateCtrl = TextEditingController(text: startDate),
+        endDateCtrl = TextEditingController(text: endDate);
+
+  factory _PromoBannerDraft.fromJson(Map<String, dynamic> json) {
+    return _PromoBannerDraft(
+      id: (json['id'] ?? '').toString(),
+      backgroundImageUrl: (json['backgroundImageUrl'] ?? '').toString(),
+      badgeLabel:
+          (json['badgeLabel'] ?? 'APP EXCLUSIVE OFFER').toString(),
+      headline: (json['headline'] ?? '').toString(),
+      description: (json['description'] ?? '').toString(),
+      offerPercentage: (json['offerPercentage'] as num?)?.toInt() ?? 10,
+      couponCode: (json['couponCode'] ?? '').toString(),
+      androidButtonLabel:
+          (json['androidButtonLabel'] ?? 'Download for Android').toString(),
+      androidUrl: (json['androidUrl'] ?? '').toString(),
+      iosButtonLabel:
+          (json['iosButtonLabel'] ?? 'Download for iOS').toString(),
+      iosUrl: (json['iosUrl'] ?? '').toString(),
+      startDate: (json['startDate'] ?? '').toString(),
+      endDate: (json['endDate'] ?? '').toString(),
+      placement:
+          (json['placement'] ?? 'ABOVE_BOTTOM_BRANDING').toString(),
+      isActive: json['isActive'] != false,
+    );
+  }
+
+  Map<String, dynamic> toPayload(int order) => {
+        'id': id,
+        'backgroundImageUrl': imageCtrl.text.trim(),
+        'badgeLabel': badgeCtrl.text.trim().isEmpty
+            ? 'APP EXCLUSIVE OFFER'
+            : badgeCtrl.text.trim(),
+        'headline': headlineCtrl.text.trim(),
+        'description': descriptionCtrl.text.trim(),
+        'offerPercentage': int.tryParse(offerPctCtrl.text.trim()) ?? 0,
+        'couponCode': couponCtrl.text.trim().toUpperCase(),
+        'androidButtonLabel': androidLabelCtrl.text.trim().isEmpty
+            ? 'Download for Android'
+            : androidLabelCtrl.text.trim(),
+        'androidUrl': androidUrlCtrl.text.trim(),
+        'iosButtonLabel': iosLabelCtrl.text.trim().isEmpty
+            ? 'Download for iOS'
+            : iosLabelCtrl.text.trim(),
+        'iosUrl': iosUrlCtrl.text.trim(),
+        'startDate': startDateCtrl.text.trim().isEmpty
+            ? null
+            : startDateCtrl.text.trim(),
+        'endDate':
+            endDateCtrl.text.trim().isEmpty ? null : endDateCtrl.text.trim(),
+        'displayOrder': order,
+        'placement': placement,
+        'isActive': isActive,
+      };
+
+  void dispose() {
+    imageCtrl.dispose();
+    badgeCtrl.dispose();
+    headlineCtrl.dispose();
+    descriptionCtrl.dispose();
+    offerPctCtrl.dispose();
+    couponCtrl.dispose();
+    androidLabelCtrl.dispose();
+    androidUrlCtrl.dispose();
+    iosLabelCtrl.dispose();
+    iosUrlCtrl.dispose();
+    startDateCtrl.dispose();
+    endDateCtrl.dispose();
+  }
+}
+
 class WebsiteMediaScreen extends StatefulWidget {
   final AdminSessionController session;
   final int refreshToken;
@@ -114,11 +228,13 @@ class _WebsiteMediaScreenState extends State<WebsiteMediaScreen> {
 
   final List<_HeroSlideDraft> _desktopSlides = [];
   final List<_HeroSlideDraft> _mobileSlides = [];
+  final List<_PromoBannerDraft> _promoBanners = [];
 
   int _selectedChannel = 0; // 0 = Desktop Website, 1 = Mobile (Web, Android & iOS)
   Map<String, dynamic> _status = {};
   bool _isLoading = true;
   bool _isSavingHero = false;
+  bool _isSavingPromo = false;
   bool _isSavingLegacy = false;
   String? _error;
 
@@ -146,6 +262,9 @@ class _WebsiteMediaScreenState extends State<WebsiteMediaScreen> {
     for (final s in _mobileSlides) {
       s.dispose();
     }
+    for (final p in _promoBanners) {
+      p.dispose();
+    }
     super.dispose();
   }
 
@@ -172,10 +291,12 @@ class _WebsiteMediaScreenState extends State<WebsiteMediaScreen> {
         widget.session.apiClient.getHeroBanners(),
         widget.session.apiClient.getWebsiteBanners(),
         widget.session.apiClient.getAdminMediaStatus(),
+        widget.session.apiClient.getPromotionalBanners(),
       ]);
       if (!mounted) return;
-      final heroData = results[0];
-      final banners = results[1];
+      final heroData = results[0] as Map<String, dynamic>;
+      final banners = results[1] as Map<String, dynamic>;
+      final promoList = results[3] as List<Map<String, dynamic>>;
       setState(() {
         _replaceSlides(
           _desktopSlides,
@@ -185,11 +306,17 @@ class _WebsiteMediaScreenState extends State<WebsiteMediaScreen> {
           _mobileSlides,
           (heroData['mobile'] as List<dynamic>?) ?? const [],
         );
+        for (final p in _promoBanners) {
+          p.dispose();
+        }
+        _promoBanners
+          ..clear()
+          ..addAll(promoList.map(_PromoBannerDraft.fromJson));
         _heroCtrl.text = banners['heroBannerUrl']?.toString() ?? '';
         _subCtrl.text = banners['subscriptionBannerUrl']?.toString() ?? '';
         _byosCtrl.text = banners['byosBannerUrl']?.toString() ?? '';
         _storyCtrl.text = banners['homepageStoryImageUrl']?.toString() ?? '';
-        _status = results[2];
+        _status = results[2] as Map<String, dynamic>;
         _isLoading = false;
       });
     } on AdminApiException catch (e) {
@@ -803,6 +930,643 @@ class _WebsiteMediaScreenState extends State<WebsiteMediaScreen> {
               ),
             ],
           ),
+          const SizedBox(height: AppSpacing.space5),
+          _buildPromotionalBannersSection(),
+        ],
+      ),
+    );
+  }
+
+  void _addPromoBanner() {
+    setState(() {
+      _promoBanners.add(
+        _PromoBannerDraft(
+          id: 'promo-${DateTime.now().millisecondsSinceEpoch}',
+          backgroundImageUrl: 'assets/images/website/cta-offer.jpg',
+          badgeLabel: 'APP EXCLUSIVE OFFER',
+          headline: 'Download Our App & Get 10% OFF!',
+          description: 'Fresh meals, healthy bowls and exclusive app deals.',
+          offerPercentage: 10,
+          couponCode: 'APP10',
+          androidButtonLabel: 'Download for Android',
+          androidUrl: '',
+          iosButtonLabel: 'Download for iOS',
+          iosUrl: '',
+          startDate: '',
+          endDate: '',
+          placement: 'ABOVE_BOTTOM_BRANDING',
+          isActive: true,
+        ),
+      );
+    });
+  }
+
+  Future<void> _savePromotionalBanners() async {
+    for (var i = 0; i < _promoBanners.length; i++) {
+      final p = _promoBanners[i];
+      if (p.imageCtrl.text.trim().isEmpty ||
+          p.headlineCtrl.text.trim().isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Promotional Banner ${i + 1} requires a Background Image and Headline.',
+            ),
+          ),
+        );
+        return;
+      }
+    }
+    setState(() {
+      _isSavingPromo = true;
+      _error = null;
+    });
+    try {
+      final payload = List.generate(
+        _promoBanners.length,
+        (i) => _promoBanners[i].toPayload(i + 1),
+      );
+      final saved =
+          await widget.session.apiClient.updatePromotionalBanners(payload);
+      if (!mounted) return;
+      setState(() {
+        for (final p in _promoBanners) {
+          p.dispose();
+        }
+        _promoBanners
+          ..clear()
+          ..addAll(saved.map(_PromoBannerDraft.fromJson));
+        _isSavingPromo = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Promotional banners saved & published to Website.'),
+        ),
+      );
+    } on AdminApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e.message;
+        _isSavingPromo = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = 'Failed to save promotional banners: $e';
+        _isSavingPromo = false;
+      });
+    }
+  }
+
+  Future<void> _pickPromoDate(TextEditingController ctrl) async {
+    final now = DateTime.now();
+    final initial = DateTime.tryParse(ctrl.text.trim()) ?? now;
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: DateTime(2024),
+      lastDate: DateTime(2035),
+    );
+    if (picked != null) {
+      ctrl.text =
+          '${picked.year.toString().padLeft(4, '0')}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}';
+    }
+  }
+
+  String _resolvePreviewImageUrl(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+      return trimmed;
+    }
+    if (trimmed.startsWith('assets/')) {
+      return 'https://saladova-web.vercel.app/assets/$trimmed';
+    }
+    if (trimmed.startsWith('/')) {
+      return 'https://saladova-api-saladovawork-3445.vercel.app$trimmed';
+    }
+    return trimmed;
+  }
+
+  void _showPromoPreviewDialog(_PromoBannerDraft banner) {
+    final imgUrl = _resolvePreviewImageUrl(banner.imageCtrl.text);
+    final code = banner.couponCtrl.text.trim().toUpperCase();
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 860),
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Promotional Banner Preview',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () => Navigator.of(ctx).pop(),
+                      icon: const Icon(Icons.close),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(18),
+                  child: Stack(
+                    children: [
+                      if (imgUrl.isNotEmpty)
+                        Positioned.fill(
+                          child: Image.network(
+                            imgUrl,
+                            fit: BoxFit.cover,
+                            alignment: Alignment.bottomCenter,
+                            errorBuilder: (_, __, ___) => Container(
+                              color: Colors.white,
+                            ),
+                          ),
+                        )
+                      else
+                        Positioned.fill(
+                          child: Container(color: Colors.white),
+                        ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(28, 24, 28, 120),
+                        child: Center(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 14, vertical: 5),
+                                decoration: BoxDecoration(
+                                  color: AppColors.electricLime,
+                                  borderRadius: BorderRadius.circular(20),
+                                ),
+                                child: Text(
+                                  (banner.badgeCtrl.text.trim().isEmpty
+                                          ? 'APP EXCLUSIVE OFFER'
+                                          : banner.badgeCtrl.text.trim())
+                                      .toUpperCase(),
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.brandPurple,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              Text(
+                                banner.headlineCtrl.text.trim(),
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                  fontSize: 24,
+                                  fontWeight: FontWeight.w900,
+                                  color: AppColors.brandPurple,
+                                ),
+                              ),
+                              if (banner.descriptionCtrl.text.trim().isNotEmpty)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 6),
+                                  child: Text(
+                                    banner.descriptionCtrl.text.trim(),
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      fontSize: 13.5,
+                                      color: AppColors.darkCharcoal,
+                                    ),
+                                  ),
+                                ),
+                              const SizedBox(height: 14),
+                              Wrap(
+                                spacing: 10,
+                                runSpacing: 10,
+                                alignment: WrapAlignment.center,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  if (code.isNotEmpty)
+                                    Container(
+                                      padding: const EdgeInsets.fromLTRB(
+                                          12, 4, 4, 4),
+                                      decoration: BoxDecoration(
+                                        color: Colors.white,
+                                        borderRadius: BorderRadius.circular(24),
+                                        border: Border.all(
+                                          color: AppColors.brandPurple
+                                              .withValues(alpha: 0.45),
+                                        ),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          const Text(
+                                            'USE CODE:',
+                                            style: TextStyle(
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w700,
+                                              color: AppColors.brandPurple,
+                                            ),
+                                          ),
+                                          const SizedBox(width: 6),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 10, vertical: 4),
+                                            decoration: BoxDecoration(
+                                              color: AppColors.electricLime,
+                                              borderRadius:
+                                                  BorderRadius.circular(20),
+                                            ),
+                                            child: Text(
+                                              code,
+                                              style: const TextStyle(
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.w900,
+                                                color: AppColors.brandPurple,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  FilledButton.icon(
+                                    onPressed: null,
+                                    style: FilledButton.styleFrom(
+                                      disabledBackgroundColor:
+                                          const Color(0xFF101218),
+                                      disabledForegroundColor: Colors.white,
+                                    ),
+                                    icon: const Icon(Icons.play_arrow_rounded,
+                                        size: 16),
+                                    label: Text(
+                                      banner.androidLabelCtrl.text.trim(),
+                                    ),
+                                  ),
+                                  FilledButton.icon(
+                                    onPressed: null,
+                                    style: FilledButton.styleFrom(
+                                      disabledBackgroundColor:
+                                          const Color(0xFF101218),
+                                      disabledForegroundColor: Colors.white,
+                                    ),
+                                    icon: const Icon(Icons.apple_rounded,
+                                        size: 16),
+                                    label:
+                                        Text(banner.iosLabelCtrl.text.trim()),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPromotionalBannersSection() {
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.space4),
+      decoration: BoxDecoration(
+        color: AppColors.pureWhite,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.borderSubtle),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 12,
+            runSpacing: 10,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              const Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Promotional Banners (Bottom Offer Banner)',
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.darkCharcoal,
+                    ),
+                  ),
+                  SizedBox(height: 2),
+                  Text(
+                    'Displayed immediately above the large SALADOVA branding section near the bottom of the website.',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: AppColors.textMuted,
+                    ),
+                  ),
+                ],
+              ),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: _addPromoBanner,
+                    icon: const Icon(Icons.add_rounded, size: 18),
+                    label: const Text('Add Promotional Banner'),
+                  ),
+                  FilledButton.icon(
+                    onPressed:
+                        _isSavingPromo ? null : _savePromotionalBanners,
+                    icon: const Icon(Icons.publish_rounded, size: 18),
+                    label: Text(
+                      _isSavingPromo ? 'Publishing...' : 'Save Promotional Banners',
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.space4),
+          ...List.generate(_promoBanners.length, (idx) {
+            final b = _promoBanners[idx];
+            return Container(
+              margin: const EdgeInsets.only(bottom: AppSpacing.space3),
+              padding: const EdgeInsets.all(AppSpacing.space3),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFAF9FC),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppColors.borderSubtle),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Text(
+                        'Banner',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 14,
+                          color: AppColors.darkCharcoal,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        '${idx + 1}',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 14,
+                          color: AppColors.darkCharcoal,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Switch(
+                        value: b.isActive,
+                        onChanged: (v) => setState(() => b.isActive = v),
+                      ),
+                      Text(
+                        b.isActive ? 'Active' : 'Inactive',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: b.isActive
+                              ? const Color(0xFF0F8A43)
+                              : AppColors.textMuted,
+                        ),
+                      ),
+                      const Spacer(),
+                      TextButton.icon(
+                        onPressed: () => _showPromoPreviewDialog(b),
+                        icon: const Icon(Icons.visibility_outlined, size: 17),
+                        label: const Text('Preview'),
+                      ),
+                      if (idx > 0)
+                        IconButton(
+                          tooltip: 'Move Up',
+                          onPressed: () => setState(() {
+                            final item = _promoBanners.removeAt(idx);
+                            _promoBanners.insert(idx - 1, item);
+                          }),
+                          icon: const Icon(Icons.arrow_upward, size: 18),
+                        ),
+                      if (idx < _promoBanners.length - 1)
+                        IconButton(
+                          tooltip: 'Move Down',
+                          onPressed: () => setState(() {
+                            final item = _promoBanners.removeAt(idx);
+                            _promoBanners.insert(idx + 1, item);
+                          }),
+                          icon: const Icon(Icons.arrow_downward, size: 18),
+                        ),
+                      IconButton(
+                        tooltip: 'Delete Banner',
+                        onPressed: () => setState(() {
+                          _promoBanners.removeAt(idx).dispose();
+                        }),
+                        icon: const Icon(Icons.delete_outline,
+                            size: 18, color: AppColors.coral),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  AdminImageUploadField(
+                    apiClient: widget.session.apiClient,
+                    controller: b.imageCtrl,
+                    folder: 'banners',
+                    label: 'Background Image *',
+                    recommendedDimensions:
+                        'Default: assets/images/website/cta-offer.jpg',
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextFormField(
+                          controller: b.badgeCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Offer Label',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        flex: 2,
+                        child: TextFormField(
+                          controller: b.headlineCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Headline *',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  TextFormField(
+                    controller: b.descriptionCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Description',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextFormField(
+                          controller: b.offerPctCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Offer %',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextFormField(
+                          controller: b.couponCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Coupon Code',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          initialValue: b.placement,
+                          decoration: const InputDecoration(
+                            labelText: 'Placement',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                          items: const [
+                            DropdownMenuItem(
+                              value: 'ABOVE_BOTTOM_BRANDING',
+                              child: Text('Above Bottom Branding'),
+                            ),
+                          ],
+                          onChanged: (v) {
+                            if (v != null) setState(() => b.placement = v);
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextFormField(
+                          controller: b.androidLabelCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Android Button Label',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        flex: 2,
+                        child: TextFormField(
+                          controller: b.androidUrlCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Google Play URL (leave blank until live)',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextFormField(
+                          controller: b.iosLabelCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'iOS Button Label',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        flex: 2,
+                        child: TextFormField(
+                          controller: b.iosUrlCtrl,
+                          decoration: const InputDecoration(
+                            labelText:
+                                'Apple App Store URL (leave blank until live)',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextFormField(
+                          controller: b.startDateCtrl,
+                          readOnly: true,
+                          onTap: () => _pickPromoDate(b.startDateCtrl),
+                          decoration: InputDecoration(
+                            labelText: 'Start Date (Optional)',
+                            border: const OutlineInputBorder(),
+                            isDense: true,
+                            suffixIcon: IconButton(
+                              icon: const Icon(Icons.clear, size: 16),
+                              onPressed: () => b.startDateCtrl.clear(),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextFormField(
+                          controller: b.endDateCtrl,
+                          readOnly: true,
+                          onTap: () => _pickPromoDate(b.endDateCtrl),
+                          decoration: InputDecoration(
+                            labelText: 'End Date (Optional)',
+                            border: const OutlineInputBorder(),
+                            isDense: true,
+                            suffixIcon: IconButton(
+                              icon: const Icon(Icons.clear, size: 16),
+                              onPressed: () => b.endDateCtrl.clear(),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            );
+          }),
         ],
       ),
     );

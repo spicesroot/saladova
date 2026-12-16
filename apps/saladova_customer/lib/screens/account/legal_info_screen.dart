@@ -1,15 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:saladova_core/saladova_core.dart';
 import 'package:saladova_design_system/saladova_design_system.dart';
+import '../../core/legal/legal_documents.dart';
 
-/// Terms of Use & Legal Policies screen backed by `/api/v1/config/public-info`.
-/// Displays only verified configured legal content; never fabricates terms.
+/// Terms of Use & Legal Policies screen backed by `/api/v1/config/public-info`
+/// with canonical fallback to [SaladovaLegalDocuments].
 class LegalInfoScreen extends StatefulWidget {
   final SaladovaApiClient apiClient;
+  final String initialSection;
 
   const LegalInfoScreen({
     super.key,
     required this.apiClient,
+    this.initialSection = 'all',
   });
 
   @override
@@ -92,9 +95,13 @@ class _LegalInfoScreenState extends State<LegalInfoScreen> {
             onPressed: () => Navigator.of(context).maybePop(),
           ),
         ),
-        title: const Text(
-          'Terms of Use & Policies',
-          style: TextStyle(
+        title: Text(
+          widget.initialSection == 'privacy'
+              ? SaladovaLegalDocuments.privacyPolicyTitle
+              : widget.initialSection == 'terms'
+                  ? SaladovaLegalDocuments.termsOfUseTitle
+                  : 'Legal & Policies',
+          style: const TextStyle(
             fontFamily: 'Poppins',
             fontSize: 18,
             fontWeight: FontWeight.w700,
@@ -177,35 +184,43 @@ class _LegalInfoScreenState extends State<LegalInfoScreen> {
       );
     }
 
+    final showTerms =
+        widget.initialSection == 'all' || widget.initialSection == 'terms';
+    final showPrivacy =
+        widget.initialSection == 'all' || widget.initialSection == 'privacy';
+
     return RefreshIndicator(
       onRefresh: _loadLegalInfo,
       color: AppColors.brandPurple,
       child: ListView(
         padding: const EdgeInsets.all(20),
         children: [
-          _buildPolicyCard(
-            title: 'Terms of Use',
-            icon: Icons.gavel_rounded,
-            content: _termsOfUse,
-            missingMessage:
-                'Terms of Use have not been published yet. Managed legal terms will appear here once configured in Admin CMS.',
-          ),
-          const SizedBox(height: 14),
-          _buildPolicyCard(
-            title: 'Privacy Policy',
-            icon: Icons.privacy_tip_outlined,
-            content: _privacyPolicy,
-            missingMessage:
-                'Privacy Policy has not been published yet. Managed privacy terms will appear here once configured in Admin CMS.',
-          ),
-          const SizedBox(height: 14),
-          _buildPolicyCard(
-            title: 'Refund Policy',
-            icon: Icons.currency_rupee_rounded,
-            content: _refundPolicy,
-            missingMessage:
-                'Refund Policy has not been published yet. Configured refund terms will appear here once updated in Admin CMS.',
-          ),
+          if (showPrivacy)
+            _buildPolicyCard(
+              title: SaladovaLegalDocuments.privacyPolicyTitle,
+              icon: Icons.privacy_tip_outlined,
+              content: _privacyPolicy,
+              draftFallback: SaladovaLegalDocuments.privacyPolicy,
+            ),
+          if (showPrivacy && showTerms) const SizedBox(height: 14),
+          if (showTerms)
+            _buildPolicyCard(
+              title: SaladovaLegalDocuments.termsOfUseTitle,
+              icon: Icons.gavel_rounded,
+              content: _termsOfUse,
+              draftFallback: SaladovaLegalDocuments.termsOfUse,
+            ),
+          if (showTerms &&
+              _refundPolicy != null &&
+              _refundPolicy!.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            _buildPolicyCard(
+              title: 'Refund Policy',
+              icon: Icons.currency_rupee_rounded,
+              content: _refundPolicy,
+              draftFallback: '',
+            ),
+          ],
         ],
       ),
     );
@@ -215,9 +230,10 @@ class _LegalInfoScreenState extends State<LegalInfoScreen> {
     required String title,
     required IconData icon,
     required String? content,
-    required String missingMessage,
+    required String draftFallback,
   }) {
-    final hasContent = content != null && content.isNotEmpty;
+    final hasCmsContent = content != null && content.isNotEmpty;
+    final displayBody = hasCmsContent ? content : draftFallback;
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
@@ -255,20 +271,20 @@ class _LegalInfoScreenState extends State<LegalInfoScreen> {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
-                  color: hasContent
+                  color: hasCmsContent
                       ? const Color(0xFF0F8A43).withValues(alpha: 0.10)
-                      : const Color(0xFFF3F0F8),
+                      : const Color(0xFFFFF4E5),
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Text(
-                  hasContent ? 'PUBLISHED' : 'PENDING CMS',
+                  hasCmsContent ? 'PUBLISHED' : 'DRAFT',
                   style: TextStyle(
                     fontFamily: 'Poppins',
                     fontSize: 10,
                     fontWeight: FontWeight.w700,
-                    color: hasContent
+                    color: hasCmsContent
                         ? const Color(0xFF0F8A43)
-                        : AppColors.textMuted,
+                        : const Color(0xFF8A5A00),
                   ),
                 ),
               ),
@@ -277,14 +293,13 @@ class _LegalInfoScreenState extends State<LegalInfoScreen> {
           const SizedBox(height: 12),
           const Divider(height: 1, color: AppColors.borderSubtle),
           const SizedBox(height: 12),
-          Text(
-            hasContent ? content : missingMessage,
-            style: TextStyle(
+          SelectableText(
+            displayBody,
+            style: const TextStyle(
               fontFamily: 'Poppins',
               fontSize: 13.5,
               height: 1.55,
-              color: hasContent ? AppColors.darkCharcoal : AppColors.textMuted,
-              fontStyle: hasContent ? FontStyle.normal : FontStyle.italic,
+              color: AppColors.darkCharcoal,
             ),
           ),
         ],

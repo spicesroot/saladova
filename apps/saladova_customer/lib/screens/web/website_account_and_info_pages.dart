@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:saladova_core/saladova_core.dart';
 import 'package:saladova_design_system/saladova_design_system.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../core/legal/legal_documents.dart';
 import '../../services/customer_session_service.dart';
 import '../../services/phone_auth_service.dart';
 import '../../services/website_app_store.dart';
@@ -1664,6 +1665,7 @@ class _AccountAddressesPanel extends StatelessWidget {
     final pinCtrl = TextEditingController(text: '560043');
     String label = 'Home';
     bool saving = false;
+    String? errorText;
 
     await showDialog<void>(
       context: context,
@@ -1675,6 +1677,7 @@ class _AccountAddressesPanel extends StatelessWidget {
             width: 420,
             child: Column(
               mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 DropdownButtonFormField<String>(
                   initialValue: label,
@@ -1710,40 +1713,86 @@ class _AccountAddressesPanel extends StatelessWidget {
                   controller: pinCtrl,
                   decoration: const InputDecoration(labelText: 'Pincode'),
                 ),
+                if (errorText != null) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    errorText!,
+                    style: TextStyle(
+                      color: Colors.red.shade700,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
+              onPressed: saving ? null : () => Navigator.of(ctx).pop(),
               child: const Text('Cancel'),
             ),
             ElevatedButton(
               onPressed: saving
                   ? null
                   : () async {
-                      if (flatCtrl.text.trim().isEmpty ||
-                          streetCtrl.text.trim().isEmpty) {
+                      final flat = flatCtrl.text.trim();
+                      final street = streetCtrl.text.trim();
+                      final area = areaCtrl.text.trim();
+                      final pincode = pinCtrl.text.trim();
+                      if (flat.isEmpty || street.isEmpty || pincode.isEmpty) {
+                        setDialogState(() {
+                          errorText =
+                              'Please enter flat/house, street/landmark, and pincode.';
+                        });
                         return;
                       }
-                      setDialogState(() => saving = true);
+                      final streetLandmark =
+                          area.isEmpty ? street : '$street, $area';
+                      final rawPhone =
+                          (store.sessionManager.profile?.phone ?? '').trim();
+                      final contactPhone =
+                          rawPhone.isEmpty ? '9876543210' : rawPhone;
+
+                      setDialogState(() {
+                        saving = true;
+                        errorText = null;
+                      });
                       try {
                         await store.apiClient.createCustomerAddress({
                           'label': label,
-                          'flatHouse': flatCtrl.text.trim(),
-                          'streetLandmark': streetCtrl.text.trim(),
-                          'area': areaCtrl.text.trim(),
-                          'city': 'Bengaluru',
-                          'state': 'Karnataka',
-                          'postalCode': pinCtrl.text.trim(),
+                          'flatHouse': flat,
+                          'streetLandmark': streetLandmark,
+                          'postalCode': pincode,
                           'latitude': 13.0350,
                           'longitude': 77.6620,
+                          'contactPhone': contactPhone,
                           'isDefault': store.savedAddresses.isEmpty,
                         });
                         await store.loadCustomerAddresses();
                         if (ctx.mounted) Navigator.of(ctx).pop();
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Delivery address saved.'),
+                            ),
+                          );
+                        }
+                      } on SaladovaApiException catch (e) {
+                        if (ctx.mounted) {
+                          setDialogState(() {
+                            saving = false;
+                            errorText = e.message;
+                          });
+                        }
                       } catch (_) {
-                        setDialogState(() => saving = false);
+                        if (ctx.mounted) {
+                          setDialogState(() {
+                            saving = false;
+                            errorText =
+                                'Unable to save address. Please try again.';
+                          });
+                        }
                       }
                     },
               style: ElevatedButton.styleFrom(
@@ -2053,27 +2102,30 @@ class WebsiteLegalInfoPage extends StatelessWidget {
                     const SizedBox(height: 24),
                     if (!privacyFocused)
                       _PolicyBlock(
-                        title: 'Terms of Use',
+                        title: SaladovaLegalDocuments.termsOfUseTitle,
                         content: store.termsOfUse,
-                        fallback:
-                            'Terms of Use have not been published yet in Admin CMS.',
+                        fallback: SaladovaLegalDocuments.termsOfUse,
+                        isDraftFallback: store.termsOfUse == null ||
+                            store.termsOfUse!.trim().isEmpty,
                       ),
-                    if (privacyFocused || store.privacyPolicy != null) ...[
-                      const SizedBox(height: 18),
+                    if (privacyFocused) ...[
                       _PolicyBlock(
-                        title: 'Privacy Policy',
+                        title: SaladovaLegalDocuments.privacyPolicyTitle,
                         content: store.privacyPolicy,
-                        fallback:
-                            'Privacy Policy has not been published yet in Admin CMS.',
+                        fallback: SaladovaLegalDocuments.privacyPolicy,
+                        isDraftFallback: store.privacyPolicy == null ||
+                            store.privacyPolicy!.trim().isEmpty,
                       ),
                     ],
-                    if (!privacyFocused) ...[
+                    if (!privacyFocused &&
+                        store.refundPolicy != null &&
+                        store.refundPolicy!.trim().isNotEmpty) ...[
                       const SizedBox(height: 18),
                       _PolicyBlock(
                         title: 'Refund Policy',
                         content: store.refundPolicy,
-                        fallback:
-                            'Refund Policy has not been published yet in Admin CMS.',
+                        fallback: '',
+                        isDraftFallback: false,
                       ),
                     ],
                   ],
@@ -2091,11 +2143,13 @@ class _PolicyBlock extends StatelessWidget {
   final String title;
   final String? content;
   final String fallback;
+  final bool isDraftFallback;
 
   const _PolicyBlock({
     required this.title,
     required this.content,
     required this.fallback,
+    this.isDraftFallback = false,
   });
 
   @override
@@ -2112,24 +2166,48 @@ class _PolicyBlock extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            title,
-            style: const TextStyle(
-              fontFamily: 'Poppins',
-              fontSize: 18,
-              fontWeight: FontWeight.w700,
-              color: AppColors.darkCharcoal,
-            ),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  title,
+                  style: const TextStyle(
+                    fontFamily: 'Poppins',
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.darkCharcoal,
+                  ),
+                ),
+              ),
+              if (isDraftFallback)
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFFF4E5),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: const Color(0xFFE6A700)),
+                  ),
+                  child: const Text(
+                    'DRAFT – PENDING LEGAL REVIEW',
+                    style: TextStyle(
+                      fontFamily: 'Poppins',
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF8A5A00),
+                    ),
+                  ),
+                ),
+            ],
           ),
           const SizedBox(height: 12),
-          Text(
+          SelectableText(
             hasText ? content! : fallback,
-            style: TextStyle(
+            style: const TextStyle(
               fontFamily: 'Poppins',
               fontSize: 14.5,
               height: 1.65,
-              color: hasText ? AppColors.darkCharcoal : AppColors.textMuted,
-              fontStyle: hasText ? FontStyle.normal : FontStyle.italic,
+              color: AppColors.darkCharcoal,
             ),
           ),
         ],

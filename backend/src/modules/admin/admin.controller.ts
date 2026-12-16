@@ -20,6 +20,13 @@ export class AdminController {
     return this.adminService.getDashboardMetrics();
   }
 
+  @Get('dashboard/summary')
+  @Roles('Owner/Admin', 'Staff')
+  async getDashboardSummary(@Req() req: any) {
+    const isOwnerAdmin = req.adminUser?.role === 'Owner/Admin';
+    return this.adminService.getDashboardSummary(isOwnerAdmin);
+  }
+
   @Get('kitchen/manifest')
   @Roles('Owner/Admin', 'Staff')
   async getKitchenManifest(

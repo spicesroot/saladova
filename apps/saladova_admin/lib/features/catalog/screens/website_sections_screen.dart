@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:saladova_design_system/saladova_design_system.dart';
 import '../../../core/api/admin_api_exception.dart';
 import '../../../core/auth/admin_session_controller.dart';
@@ -113,20 +114,12 @@ class WebsiteSectionsScreen extends StatefulWidget {
 }
 
 class _WebsiteSectionsScreenState extends State<WebsiteSectionsScreen> {
-  static const List<Map<String, String>> _favoriteDestinations = [
-    {'value': 'freshFoodSalads', 'label': 'Salads (/salads)'},
-    {'value': 'freshFoodBeverages', 'label': 'Beverages (/beverages)'},
-    {'value': 'freshFoodSandwiches', 'label': 'Sandwiches (/sandwiches)'},
-    {'value': 'buildYourOwnSalad', 'label': 'Build Your Own Salad (/build-your-own-salad)'},
-  ];
-
   int _activeTab = 0; // 0: Choose Your Favorites, 1: Subscription Banner, 2: Hot Picks & Natural
   bool _isLoading = true;
   bool _isSaving = false;
   String? _error;
 
-  // Choose Your Favorites
-  bool _favVisible = true;
+  // Choose Your Favorites (managed in Fresh Menu -> Category Management)
   final _favPart1Ctrl = TextEditingController(); // "CHOOSE YOUR"
   final _favPart2Ctrl = TextEditingController(); // "FAVORITES"
   final _favPrefixCtrl = TextEditingController();
@@ -225,7 +218,6 @@ class _WebsiteSectionsScreenState extends State<WebsiteSectionsScreen> {
       final nat = (sections['naturalProducts'] as Map<String, dynamic>?) ?? {};
 
       setState(() {
-        _favVisible = fav['isVisible'] != false;
         _favPart1Ctrl.text = (fav['eyebrow'] ?? 'CHOOSE YOUR').toString();
         _favPart2Ctrl.text = (fav['heading'] ?? 'FAVORITES').toString();
         _favPrefixCtrl.text =
@@ -326,16 +318,6 @@ class _WebsiteSectionsScreenState extends State<WebsiteSectionsScreen> {
       }
 
       await widget.session.apiClient.updateWebsiteSections({
-        'favorites': {
-          'eyebrow': _favPart1Ctrl.text.trim(),
-          'heading': _favPart2Ctrl.text.trim(),
-          'sharedHeadlinePrefix': _favPrefixCtrl.text,
-          'sharedHeadlineHighlight': _favHighlightCtrl.text.trim(),
-          'sharedHeadlineSuffix': _favSuffixCtrl.text.trim(),
-          'isVisible': _favVisible,
-          'displayOrder': 1,
-          'categories': favCategories,
-        },
         'subscriptionBanner': {
           'id': 'web-card-subscriptions',
           'slotKey': 'website.campaign.subscriptions',
@@ -388,7 +370,7 @@ class _WebsiteSectionsScreenState extends State<WebsiteSectionsScreen> {
   @override
   Widget build(BuildContext context) {
     if (_isLoading) {
-      return const AdminLoadingView(label: 'Loading Website Sections CMS...');
+      return const AdminLoadingView(label: 'Loading Main Category Sections...');
     }
 
     return SingleChildScrollView(
@@ -405,7 +387,7 @@ class _WebsiteSectionsScreenState extends State<WebsiteSectionsScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Website Homepage Sections',
+                    'Main Category Sections',
                     style: TextStyle(
                       fontSize: 20,
                       fontWeight: FontWeight.w700,
@@ -462,231 +444,30 @@ class _WebsiteSectionsScreenState extends State<WebsiteSectionsScreen> {
   }
 
   Widget _buildFavoritesTab() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const CatalogInfoNotice(
-          icon: Icons.text_fields_outlined,
-          text:
-              'Title Part 1 ("CHOOSE YOUR") and Title Part 2 ("FAVORITES") are stored separately so their exact existing typography and colours remain unchanged.',
-        ),
-        const SizedBox(height: AppSpacing.space3),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Show Choose Your Favorites Section on Website'),
-          value: _favVisible,
-          onChanged: (v) => setState(() => _favVisible = v),
-        ),
-        const SizedBox(height: AppSpacing.space2),
-        Row(
-          children: [
-            Expanded(
-              child: TextFormField(
-                controller: _favPart1Ctrl,
-                decoration: const InputDecoration(
-                  labelText: 'Title Part 1 (Choose your)',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-            ),
-            const SizedBox(width: AppSpacing.space3),
-            Expanded(
-              child: TextFormField(
-                controller: _favPart2Ctrl,
-                decoration: const InputDecoration(
-                  labelText: 'Title Part 2 (Favorites)',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: AppSpacing.space3),
-        Row(
-          children: [
-            Expanded(
-              flex: 2,
-              child: TextFormField(
-                controller: _favPrefixCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Bottom Statement Prefix',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-            ),
-            const SizedBox(width: AppSpacing.space3),
-            Expanded(
-              flex: 2,
-              child: TextFormField(
-                controller: _favHighlightCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Highlighted Word(s)',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-            ),
-            const SizedBox(width: AppSpacing.space3),
-            Expanded(
-              child: TextFormField(
-                controller: _favSuffixCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Suffix',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: AppSpacing.space4),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            const Text(
-              'Category Cards',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-            ),
-            OutlinedButton.icon(
-              onPressed: () {
-                setState(() {
-                  _favCards.add(
-                    _FavoriteCardDraft(
-                      id: 'web-fav-${DateTime.now().millisecondsSinceEpoch}',
-                      code: 'SALADS',
-                      title: 'New Category',
-                      imagePath: 'assets/images/categories/salad.jpg',
-                      destination: 'freshFoodSalads',
-                      isVisible: true,
-                    ),
-                  );
-                });
-              },
-              icon: const Icon(Icons.add_rounded, size: 18),
-              label: const Text('Add Card'),
-            ),
-          ],
-        ),
-        const SizedBox(height: AppSpacing.space3),
-        ...List.generate(_favCards.length, (i) {
-          final card = _favCards[i];
-          return Container(
-            key: ValueKey(card.id),
-            margin: const EdgeInsets.only(bottom: AppSpacing.space3),
-            padding: const EdgeInsets.all(AppSpacing.space4),
-            decoration: BoxDecoration(
-              color: AppColors.pureWhite,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppColors.borderSubtle),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Text(
-                      'Card ${i + 1}',
-                      style: const TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                    const Spacer(),
-                    Switch(
-                      value: card.isVisible,
-                      onChanged: (v) => setState(() => card.isVisible = v),
-                    ),
-                    IconButton(
-                      onPressed: i > 0
-                          ? () => setState(() {
-                                final item = _favCards.removeAt(i);
-                                _favCards.insert(i - 1, item);
-                              })
-                          : null,
-                      icon: const Icon(Icons.arrow_upward_rounded, size: 18),
-                    ),
-                    IconButton(
-                      onPressed: i < _favCards.length - 1
-                          ? () => setState(() {
-                                final item = _favCards.removeAt(i);
-                                _favCards.insert(i + 1, item);
-                              })
-                          : null,
-                      icon: const Icon(Icons.arrow_downward_rounded, size: 18),
-                    ),
-                    IconButton(
-                      onPressed: _favCards.length > 1
-                          ? () => setState(() {
-                                final removed = _favCards.removeAt(i);
-                                removed.dispose();
-                              })
-                          : null,
-                      icon: const Icon(
-                        Icons.delete_outline,
-                        size: 18,
-                        color: AppColors.coral,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: AppSpacing.space2),
-                AdminImageUploadField(
-                  apiClient: widget.session.apiClient,
-                  controller: card.imageCtrl,
-                  folder: 'website',
-                  label: 'Card Image',
-                ),
-                const SizedBox(height: AppSpacing.space3),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextFormField(
-                        controller: card.titleCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Card Title',
-                          isDense: true,
-                          border: OutlineInputBorder(),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: AppSpacing.space3),
-                    Expanded(
-                      child: TextFormField(
-                        controller: card.codeCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Shared Category Code',
-                          isDense: true,
-                          border: OutlineInputBorder(),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: AppSpacing.space3),
-                    Expanded(
-                      child: DropdownButtonFormField<String>(
-                        initialValue: _favoriteDestinations.any(
-                                (d) => d['value'] == card.destination)
-                            ? card.destination
-                            : 'freshFoodSalads',
-                        decoration: const InputDecoration(
-                          labelText: 'Click Action',
-                          isDense: true,
-                          border: OutlineInputBorder(),
-                        ),
-                        items: _favoriteDestinations
-                            .map(
-                              (d) => DropdownMenuItem<String>(
-                                value: d['value'],
-                                child: Text(d['label']!),
-                              ),
-                            )
-                            .toList(),
-                        onChanged: (v) {
-                          if (v != null) setState(() => card.destination = v);
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          );
-        }),
-      ],
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: AppColors.pureWhite,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.borderSubtle),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const CatalogInfoNotice(
+            icon: Icons.tune_rounded,
+            text:
+                'Choose Your Favorites heading configuration and Main Category Display have been unified into Products → Fresh Menu → Category Management so Website, Android, and iOS share one single source of truth.',
+          ),
+          const SizedBox(height: AppSpacing.space4),
+          FilledButton.icon(
+            onPressed: () => context
+                .go('/catalog/products?division=FRESH_FOOD&view=management'),
+            icon: const Icon(Icons.open_in_new_rounded, size: 18),
+            label: const Text('Open Fresh Menu → Category Management'),
+          ),
+        ],
+      ),
     );
   }
 

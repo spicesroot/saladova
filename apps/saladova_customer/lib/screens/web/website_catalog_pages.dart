@@ -29,12 +29,31 @@ class _WebsiteCategoryPageState extends State<WebsiteCategoryPage> {
   String _dietFilter = 'ALL'; // ALL | VEG | HIGH_PROTEIN
   String _sortOption = 'RELEVANCE'; // RELEVANCE | PRICE_ASC | PRICE_DESC
 
+  bool _isNaturalSectionFor(WebsiteAppStore store) =>
+      store.isNaturalCategoryCode(widget.categoryCode);
+
   bool get _isNaturalSection =>
-      widget.categoryCode == 'NATURAL_ALL' ||
-      widget.categoryCode == 'VINEGAR' ||
-      widget.categoryCode == 'SPICES' ||
-      widget.categoryCode == 'SAUCE' ||
-      widget.categoryCode == 'OIL';
+      WebsiteAppStore.instance.isNaturalCategoryCode(widget.categoryCode);
+
+  @override
+  void initState() {
+    super.initState();
+    final store = WebsiteAppStore.instance;
+    if (!store.catalogLoadedFromApi && !store.isLoadingCatalog) {
+      store.refreshCatalogIfStale();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant WebsiteCategoryPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.categoryCode != widget.categoryCode ||
+        oldWidget.routeName != widget.routeName) {
+      _searchController.clear();
+      _dietFilter = 'ALL';
+      _sortOption = 'RELEVANCE';
+    }
+  }
 
   @override
   void dispose() {
@@ -43,9 +62,18 @@ class _WebsiteCategoryPageState extends State<WebsiteCategoryPage> {
   }
 
   List<CatalogProduct> _filterProducts(WebsiteAppStore store) {
-    final code = widget.categoryCode.toUpperCase();
-    final baseList = _isNaturalSection
-        ? store.naturalProducts
+    if (!store.catalogLoadedFromApi) {
+      return const [];
+    }
+    final resolvedCat = store.resolveCategory(widget.categoryCode);
+    final code = (resolvedCat?.code ?? widget.categoryCode).toUpperCase();
+    final rawCode = widget.categoryCode.toUpperCase();
+    final isNat = _isNaturalSectionFor(store) ||
+        (resolvedCat?.division == 'NATURAL_PRODUCTS');
+    final baseList = isNat
+        ? store.products.where((p) =>
+            p.isNaturalProduct ||
+            store.isNaturalCategoryCode(p.category)).toList()
         : store.products;
 
     Iterable<CatalogProduct> filtered = baseList.where((p) {
@@ -62,7 +90,7 @@ class _WebsiteCategoryPageState extends State<WebsiteCategoryPage> {
         case 'SANDWICHES':
           return pCat == 'SANDWICHES';
         case 'NATURAL_ALL':
-          return p.isNaturalProduct;
+          return p.isNaturalProduct || store.isNaturalCategoryCode(p.category);
         case 'VINEGAR':
           return p.isNaturalProduct &&
               (pCat == 'VINEGAR' ||
@@ -86,11 +114,16 @@ class _WebsiteCategoryPageState extends State<WebsiteCategoryPage> {
                   pNat == 'OILS' ||
                   p.name.toLowerCase().contains('oil'));
         default:
-          return pCat == code;
+          return pCat == code ||
+              pCat == rawCode ||
+              pNat == code ||
+              pNat == rawCode ||
+              pNat == '${code}S' ||
+              '${pNat}S' == code;
       }
     });
 
-    if (!_isNaturalSection) {
+    if (!isNat) {
       if (_dietFilter == 'VEG') {
         filtered = filtered.where((p) => p.isVeg);
       } else if (_dietFilter == 'HIGH_PROTEIN') {
@@ -118,9 +151,9 @@ class _WebsiteCategoryPageState extends State<WebsiteCategoryPage> {
   (String eyebrow, String title, String description) _resolveHeading(
     WebsiteAppStore store,
   ) {
-    final code = widget.categoryCode.toUpperCase();
-    final matchingCat = store.categories.where((c) => c.code.toUpperCase() == code);
-    final catDesc = matchingCat.isNotEmpty ? matchingCat.first.description : null;
+    final resolvedCat = store.resolveCategory(widget.categoryCode);
+    final code = (resolvedCat?.code ?? widget.categoryCode).toUpperCase();
+    final catDesc = resolvedCat?.description;
 
     switch (code) {
       case 'SALADS':
@@ -166,7 +199,21 @@ class _WebsiteCategoryPageState extends State<WebsiteCategoryPage> {
           catDesc ?? 'Pure unrefined cooking oils pressed cold in small batches.',
         );
       case 'NATURAL_ALL':
+        return (
+          'PURE & ARTISANAL PANTRY',
+          'NATURAL PRODUCTS',
+          'Explore single-origin living vinegars, raw spices, artisanal sauces, and cold-pressed oils.',
+        );
       default:
+        if (resolvedCat != null) {
+          return (
+            resolvedCat.division == 'NATURAL_PRODUCTS'
+                ? 'SPICES ROOTS • ARTISANAL PANTRY'
+                : 'FRESH TO ORDER',
+            resolvedCat.name.toUpperCase(),
+            catDesc ?? 'Explore curated SALADOVA ${resolvedCat.name} offerings.',
+          );
+        }
         return (
           'PURE & ARTISANAL PANTRY',
           'NATURAL PRODUCTS',
@@ -295,7 +342,7 @@ class _WebsiteCategoryPageState extends State<WebsiteCategoryPage> {
                         Wrap(
                           spacing: 10,
                           runSpacing: 10,
-                          children: _isNaturalSection
+                          children: _isNaturalSectionFor(store)
                               ? [
                                   _NavTabPill(
                                     label: 'All Natural',
@@ -305,56 +352,111 @@ class _WebsiteCategoryPageState extends State<WebsiteCategoryPage> {
                                         .pushReplacementNamed(
                                             '/natural-products'),
                                   ),
-                                  _NavTabPill(
-                                    label: 'Natural Vinegar',
-                                    selected: widget.categoryCode == 'VINEGAR',
-                                    onTap: () => Navigator.of(ctx)
-                                        .pushReplacementNamed(
-                                            '/natural-products/vinegar'),
-                                  ),
-                                  _NavTabPill(
-                                    label: 'Natural Spices',
-                                    selected: widget.categoryCode == 'SPICES',
-                                    onTap: () => Navigator.of(ctx)
-                                        .pushReplacementNamed(
-                                            '/natural-products/spices'),
-                                  ),
-                                  _NavTabPill(
-                                    label: 'Natural Sauce',
-                                    selected: widget.categoryCode == 'SAUCE',
-                                    onTap: () => Navigator.of(ctx)
-                                        .pushReplacementNamed(
-                                            '/natural-products/sauce'),
-                                  ),
-                                  _NavTabPill(
-                                    label: 'Natural Oil',
-                                    selected: widget.categoryCode == 'OIL',
-                                    onTap: () => Navigator.of(ctx)
-                                        .pushReplacementNamed(
-                                            '/natural-products/oil'),
-                                  ),
+                                  ...(store.pantryCategories.isNotEmpty
+                                      ? store.pantryCategories.map((cat) {
+                                          final cCode =
+                                              cat.code.trim().toUpperCase();
+                                          final route = switch (cCode) {
+                                            'VINEGAR' =>
+                                              '/natural-products/vinegar',
+                                            'SPICES' =>
+                                              '/natural-products/spices',
+                                            'SAUCE' =>
+                                              '/natural-products/sauce',
+                                            'OIL' => '/natural-products/oil',
+                                            _ =>
+                                              '/natural-products/${Uri.encodeComponent(cCode.toLowerCase())}',
+                                          };
+                                          return _NavTabPill(
+                                            label: cat.name,
+                                            selected: widget.categoryCode
+                                                    .toUpperCase() ==
+                                                cCode,
+                                            onTap: () => Navigator.of(ctx)
+                                                .pushReplacementNamed(route),
+                                          );
+                                        }).toList()
+                                      : [
+                                          _NavTabPill(
+                                            label: 'Natural Vinegar',
+                                            selected:
+                                                widget.categoryCode == 'VINEGAR',
+                                            onTap: () => Navigator.of(ctx)
+                                                .pushReplacementNamed(
+                                                    '/natural-products/vinegar'),
+                                          ),
+                                          _NavTabPill(
+                                            label: 'Natural Spices',
+                                            selected:
+                                                widget.categoryCode == 'SPICES',
+                                            onTap: () => Navigator.of(ctx)
+                                                .pushReplacementNamed(
+                                                    '/natural-products/spices'),
+                                          ),
+                                          _NavTabPill(
+                                            label: 'Natural Sauce',
+                                            selected:
+                                                widget.categoryCode == 'SAUCE',
+                                            onTap: () => Navigator.of(ctx)
+                                                .pushReplacementNamed(
+                                                    '/natural-products/sauce'),
+                                          ),
+                                          _NavTabPill(
+                                            label: 'Natural Oil',
+                                            selected:
+                                                widget.categoryCode == 'OIL',
+                                            onTap: () => Navigator.of(ctx)
+                                                .pushReplacementNamed(
+                                                    '/natural-products/oil'),
+                                          ),
+                                        ]),
                                 ]
                               : [
-                                  _NavTabPill(
-                                    label: 'Salads',
-                                    selected: widget.categoryCode == 'SALADS',
-                                    onTap: () => Navigator.of(ctx)
-                                        .pushReplacementNamed('/salads'),
-                                  ),
-                                  _NavTabPill(
-                                    label: 'Beverages',
-                                    selected:
-                                        widget.categoryCode == 'BEVERAGES',
-                                    onTap: () => Navigator.of(ctx)
-                                        .pushReplacementNamed('/beverages'),
-                                  ),
-                                  _NavTabPill(
-                                    label: 'Artisanal Sandwiches',
-                                    selected:
-                                        widget.categoryCode == 'SANDWICHES',
-                                    onTap: () => Navigator.of(ctx)
-                                        .pushReplacementNamed('/sandwiches'),
-                                  ),
+                                  ...(store.freshCategories.isNotEmpty
+                                      ? store.freshCategories.map((cat) {
+                                          final cCode =
+                                              cat.code.trim().toUpperCase();
+                                          final route = switch (cCode) {
+                                            'SALADS' => '/salads',
+                                            'BEVERAGES' => '/beverages',
+                                            'SANDWICHES' => '/sandwiches',
+                                            _ =>
+                                              '/catalog/${Uri.encodeComponent(cCode.toLowerCase())}',
+                                          };
+                                          return _NavTabPill(
+                                            label: cat.name,
+                                            selected: widget.categoryCode
+                                                    .toUpperCase() ==
+                                                cCode,
+                                            onTap: () => Navigator.of(ctx)
+                                                .pushReplacementNamed(route),
+                                          );
+                                        }).toList()
+                                      : [
+                                          _NavTabPill(
+                                            label: 'Salads',
+                                            selected:
+                                                widget.categoryCode == 'SALADS',
+                                            onTap: () => Navigator.of(ctx)
+                                                .pushReplacementNamed('/salads'),
+                                          ),
+                                          _NavTabPill(
+                                            label: 'Beverages',
+                                            selected: widget.categoryCode ==
+                                                'BEVERAGES',
+                                            onTap: () => Navigator.of(ctx)
+                                                .pushReplacementNamed(
+                                                    '/beverages'),
+                                          ),
+                                          _NavTabPill(
+                                            label: 'Artisanal Sandwiches',
+                                            selected: widget.categoryCode ==
+                                                'SANDWICHES',
+                                            onTap: () => Navigator.of(ctx)
+                                                .pushReplacementNamed(
+                                                    '/sandwiches'),
+                                          ),
+                                        ]),
                                   _NavTabPill(
                                     label: 'Build Your Own Salad →',
                                     selected: false,
@@ -485,13 +587,49 @@ class _WebsiteCategoryPageState extends State<WebsiteCategoryPage> {
                     ],
                     const SizedBox(height: 32),
 
-                    // 3. Loading / Empty / Responsive Grid
-                    if (store.isLoadingCatalog && items.isEmpty)
+                    // 3. Loading / Error / Empty / Responsive Grid
+                    if (!store.catalogLoadedFromApi &&
+                        (store.isLoadingCatalog || store.catalogError == null))
                       const Padding(
                         padding: EdgeInsets.symmetric(vertical: 80),
                         child: Center(
                           child: CircularProgressIndicator(
                               color: AppColors.brandPurple),
+                        ),
+                      )
+                    else if (store.catalogError != null &&
+                        !store.catalogLoadedFromApi)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 24, vertical: 56),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFAF8FC),
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(color: AppColors.borderSubtle),
+                        ),
+                        child: Center(
+                          child: Column(
+                            children: [
+                              Text(
+                                store.catalogError!,
+                                style: const TextStyle(
+                                  fontFamily: 'Poppins',
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.darkCharcoal,
+                                ),
+                              ),
+                              const SizedBox(height: 16),
+                              ElevatedButton(
+                                onPressed: () => store.refreshCatalogIfStale(force: true),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: AppColors.brandPurple,
+                                  foregroundColor: AppColors.pureWhite,
+                                ),
+                                child: const Text('Retry'),
+                              ),
+                            ],
+                          ),
                         ),
                       )
                     else if (items.isEmpty)
@@ -961,18 +1099,31 @@ class _CategoryProductCardState extends State<_CategoryProductCard> {
                       const SizedBox(height: 12),
                       Row(
                         children: [
-                          Text(
-                            '₹${activePrice.toStringAsFixed(0)}',
-                            style: const TextStyle(
-                              fontFamily: 'Poppins',
-                              fontSize: 20,
-                              fontWeight: FontWeight.w800,
-                              color: AppColors.darkCharcoal,
+                          Expanded(
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerLeft,
+                                child: Text(
+                                  '₹${activePrice.toStringAsFixed(0)}',
+                                  style: const TextStyle(
+                                    fontFamily: 'Poppins',
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.darkCharcoal,
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
-                          const Spacer(),
+                          const SizedBox(width: 6),
                           TextButton(
                             onPressed: widget.onOpenProduct,
+                            style: TextButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(horizontal: 8),
+                              minimumSize: const Size(44, 36),
+                            ),
                             child: const Text(
                               'View',
                               style: TextStyle(

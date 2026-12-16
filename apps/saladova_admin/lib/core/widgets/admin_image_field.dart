@@ -11,6 +11,8 @@ class AdminImageUploadField extends StatefulWidget {
   final String folder; // 'products' | 'categories' | 'byos' | 'website'
   final String label;
   final String recommendedDimensions;
+  final ValueChanged<bool>? onUploadingChanged;
+  final bool compact;
 
   const AdminImageUploadField({
     super.key,
@@ -19,6 +21,8 @@ class AdminImageUploadField extends StatefulWidget {
     required this.folder,
     this.label = 'Image',
     this.recommendedDimensions = 'Recommended: compressed WebP (max 5 MB)',
+    this.onUploadingChanged,
+    this.compact = false,
   });
 
   @override
@@ -29,6 +33,31 @@ class _AdminImageUploadFieldState extends State<AdminImageUploadField> {
   PickedAdminImage? _pendingFile;
   bool _isUploading = false;
   String? _error;
+
+  void _onControllerChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_onControllerChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant AdminImageUploadField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_onControllerChanged);
+      widget.controller.addListener(_onControllerChanged);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_onControllerChanged);
+    super.dispose();
+  }
 
   Future<void> _pickFile() async {
     setState(() => _error = null);
@@ -42,6 +71,7 @@ class _AdminImageUploadFieldState extends State<AdminImageUploadField> {
         return;
       }
       setState(() => _pendingFile = picked);
+      await _uploadPending();
     } catch (e) {
       setState(() => _error = 'Failed to select image: $e');
     }
@@ -54,6 +84,7 @@ class _AdminImageUploadFieldState extends State<AdminImageUploadField> {
       _isUploading = true;
       _error = null;
     });
+    widget.onUploadingChanged?.call(true);
     try {
       final currentUrl = widget.controller.text.trim();
       final res = await widget.apiClient.uploadAdminMedia(
@@ -72,6 +103,7 @@ class _AdminImageUploadFieldState extends State<AdminImageUploadField> {
         _pendingFile = null;
         _isUploading = false;
       });
+      widget.onUploadingChanged?.call(false);
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Image uploaded to saladova-media.')),
       );
@@ -81,12 +113,14 @@ class _AdminImageUploadFieldState extends State<AdminImageUploadField> {
         _error = e.message;
         _isUploading = false;
       });
+      widget.onUploadingChanged?.call(false);
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _error = 'Upload failed: $e';
         _isUploading = false;
       });
+      widget.onUploadingChanged?.call(false);
     }
   }
 
@@ -127,9 +161,11 @@ class _AdminImageUploadFieldState extends State<AdminImageUploadField> {
     final currentUrl = widget.controller.text.trim();
     final hasPreview = _pendingFile != null || currentUrl.isNotEmpty;
 
+    final isCompact = widget.compact;
+
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(AppSpacing.space3),
+      padding: EdgeInsets.all(isCompact ? 8 : AppSpacing.space3),
       decoration: BoxDecoration(
         color: const Color(0xFFFAFAFC),
         borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
@@ -138,35 +174,37 @@ class _AdminImageUploadFieldState extends State<AdminImageUploadField> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Text(
-                widget.label,
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.darkCharcoal,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  widget.recommendedDimensions,
+          if (!isCompact) ...[
+            Row(
+              children: [
+                Text(
+                  widget.label,
                   style: const TextStyle(
-                    fontSize: 11.5,
-                    color: AppColors.textMuted,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.darkCharcoal,
                   ),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.space2),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    widget.recommendedDimensions,
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      color: AppColors.textMuted,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.space2),
+          ],
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Container(
-                width: 88,
-                height: 88,
+                width: isCompact ? 58 : 88,
+                height: isCompact ? 58 : 88,
                 clipBehavior: Clip.antiAlias,
                 decoration: BoxDecoration(
                   color: AppColors.pureWhite,
@@ -177,11 +215,14 @@ class _AdminImageUploadFieldState extends State<AdminImageUploadField> {
                     ? Image.memory(_pendingFile!.bytes, fit: BoxFit.cover)
                     : (currentUrl.startsWith('http://') ||
                             currentUrl.startsWith('https://') ||
-                            currentUrl.startsWith('assets/images/'))
+                            currentUrl.startsWith('assets/') ||
+                            currentUrl.startsWith('/'))
                         ? Image.network(
-                            currentUrl.startsWith('assets/images/')
-                                ? '${widget.apiClient.baseUrl}/media/asset?path=${Uri.encodeComponent(currentUrl)}'
-                                : currentUrl,
+                            currentUrl.startsWith('assets/')
+                                ? 'https://saladova-web.vercel.app/assets/$currentUrl'
+                                : currentUrl.startsWith('/')
+                                    ? 'https://saladova-api-saladovawork-3445.vercel.app$currentUrl'
+                                    : currentUrl,
                             fit: BoxFit.cover,
                             errorBuilder: (_, __, ___) => const Icon(
                               Icons.broken_image_outlined,
@@ -201,21 +242,37 @@ class _AdminImageUploadFieldState extends State<AdminImageUploadField> {
                   children: [
                     TextFormField(
                       controller: widget.controller,
-                      decoration: const InputDecoration(
+                      style: isCompact ? const TextStyle(fontSize: 12.5) : null,
+                      decoration: InputDecoration(
                         labelText: 'Stored Image URL / Asset Path',
                         isDense: true,
-                        border: OutlineInputBorder(),
+                        contentPadding: isCompact
+                            ? const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 8)
+                            : null,
+                        border: const OutlineInputBorder(),
                       ),
                       onChanged: (_) => setState(() {}),
                     ),
-                    const SizedBox(height: AppSpacing.space2),
+                    SizedBox(height: isCompact ? 6 : AppSpacing.space2),
                     Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
+                      spacing: 6,
+                      runSpacing: 6,
                       children: [
                         OutlinedButton.icon(
                           onPressed: _isUploading ? null : _pickFile,
-                          icon: const Icon(Icons.upload_file_outlined, size: 16),
+                          style: isCompact
+                              ? OutlinedButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 10, vertical: 6),
+                                  minimumSize: const Size(0, 30),
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                  textStyle: const TextStyle(fontSize: 12),
+                                )
+                              : null,
+                          icon: Icon(Icons.upload_file_outlined,
+                              size: isCompact ? 14 : 16),
                           label: Text(
                             currentUrl.isNotEmpty
                                 ? 'Select Replacement'
@@ -225,7 +282,18 @@ class _AdminImageUploadFieldState extends State<AdminImageUploadField> {
                         if (_pendingFile != null)
                           FilledButton.icon(
                             onPressed: _isUploading ? null : _uploadPending,
-                            icon: const Icon(Icons.cloud_upload_outlined, size: 16),
+                            style: isCompact
+                                ? FilledButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 10, vertical: 6),
+                                    minimumSize: const Size(0, 30),
+                                    tapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
+                                    textStyle: const TextStyle(fontSize: 12),
+                                  )
+                                : null,
+                            icon: Icon(Icons.cloud_upload_outlined,
+                                size: isCompact ? 14 : 16),
                             label: Text(
                               _isUploading ? 'Uploading...' : 'Upload Now',
                             ),
@@ -233,7 +301,18 @@ class _AdminImageUploadFieldState extends State<AdminImageUploadField> {
                         if (hasPreview)
                           TextButton.icon(
                             onPressed: _isUploading ? null : _removeImage,
-                            icon: const Icon(Icons.delete_outline, size: 16),
+                            style: isCompact
+                                ? TextButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 8, vertical: 6),
+                                    minimumSize: const Size(0, 30),
+                                    tapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
+                                    textStyle: const TextStyle(fontSize: 12),
+                                  )
+                                : null,
+                            icon: Icon(Icons.delete_outline,
+                                size: isCompact ? 14 : 16),
                             label: const Text('Remove'),
                           ),
                       ],

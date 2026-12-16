@@ -51,12 +51,13 @@ class _WebsiteByosPageState extends State<WebsiteByosPage> {
 
   List<_ByosWebCategory> _categories = const [];
   List<ByosIngredientOption> _ingredients = const [];
+  bool _isLoading = true;
+  String? _loadError;
 
   @override
   void initState() {
     super.initState();
     _nameController = TextEditingController(text: _saladName);
-    _applyRemoteConfig(ByosRemoteLoader.defaultConfig);
     _loadRemoteByosConfig();
   }
 
@@ -111,15 +112,24 @@ class _WebsiteByosPageState extends State<WebsiteByosPage> {
   }
 
   Future<void> _loadRemoteByosConfig() async {
+    setState(() {
+      _isLoading = true;
+      _loadError = null;
+    });
     try {
       final remote = await ByosRemoteLoader.load();
-      if (!mounted || remote.categories.isEmpty || remote.ingredients.isEmpty) {
-        return;
-      }
+      if (!mounted) return;
       setState(() {
         _applyRemoteConfig(remote);
+        _isLoading = false;
       });
-    } catch (_) {}
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+        _loadError = 'Unable to load ingredients. Please try again.';
+      });
+    }
   }
 
   @override
@@ -307,7 +317,35 @@ class _WebsiteByosPageState extends State<WebsiteByosPage> {
 
     return WebsitePageShell(
       breadcrumbs: const [],
-      child: Column(
+      child: _isLoading && _categories.isEmpty
+          ? const Padding(
+              padding: EdgeInsets.symmetric(vertical: 120),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          : (_loadError != null && _categories.isEmpty)
+              ? Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 120, horizontal: 24),
+                  child: Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          _loadError!,
+                          style: const TextStyle(
+                            fontSize: 15,
+                            color: AppColors.textMuted,
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        FilledButton(
+                          onPressed: _loadRemoteByosConfig,
+                          child: const Text('Retry'),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              : Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           // 1. Category Showcase Filter Strip directly under the Website navigation header

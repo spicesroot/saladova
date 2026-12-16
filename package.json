@@ -11,6 +11,8 @@
     "backend:install": "cd backend && npm install",
     "backend:generate": "cd backend && npx prisma generate",
     "backend:build": "cd backend && npm run build",
-    "backend:start": "cd backend && npm run start:dev"
+    "backend:start": "cd backend && npm run start:dev",
+    "web:customer:build": "cd apps/saladova_customer && flutter build web --release --dart-define=API_BASE_URL=https://saladova-api-saladovawork-3445.vercel.app/api/v1 && cp vercel.json build/web/vercel.json",
+    "web:admin:build": "cd apps/saladova_admin && flutter build web --release --dart-define=API_BASE_URL=https://saladova-api-saladovawork-3445.vercel.app/api/v1 && cp vercel.json build/web/vercel.json"
   }
 }

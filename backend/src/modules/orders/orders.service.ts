@@ -2,6 +2,7 @@ import { Injectable, BadRequestException, NotFoundException, ForbiddenException 
 import { PrismaService } from '../prisma/prisma.service';
 import { DeliveryService } from '../delivery/delivery.service';
 import { ByosService } from '../byos/byos.service';
+import { validateAndPriceOrderConfiguration } from '../catalog/product-configuration.util';
 import { CreateOrderDto } from './orders.dto';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -202,9 +203,15 @@ export class OrdersService {
 
     for (const item of dto.items) {
       let prod = null;
-      if (item.productId && UUID_REGEX.test(item.productId)) {
+      const uuidPrefixMatch = item.productId
+        ? item.productId.match(
+            /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:-|$)/i,
+          )
+        : null;
+      const resolvedProductId = uuidPrefixMatch ? uuidPrefixMatch[1] : item.productId;
+      if (resolvedProductId && UUID_REGEX.test(resolvedProductId)) {
         prod = await this.prisma.product.findUnique({
-          where: { id: item.productId, isActive: true },
+          where: { id: resolvedProductId, isActive: true },
           include: { pricingTiers: true },
         });
       } else if (item.productId) {
@@ -294,6 +301,58 @@ export class OrdersService {
               unitPrice = Number(tier.unitPrice);
               break;
             }
+          }
+        }
+
+        const configured = validateAndPriceOrderConfiguration(
+          unitPrice,
+          prod.metadataJson,
+          item.customConfiguration,
+        );
+        unitPrice = configured.unitPrice;
+        customConfigurationSnapshot = configured.snapshot;
+
+        // Authoritative Pantry pack-size pricing from prod.metadataJson.packSizes
+        const metaObj =
+          prod.metadataJson && typeof prod.metadataJson === 'object'
+            ? (prod.metadataJson as Record<string, unknown>)
+            : null;
+        const packList = Array.isArray(metaObj?.packSizes)
+          ? (metaObj!.packSizes as Array<Record<string, unknown>>)
+          : [];
+        if (packList.length > 0) {
+          const requestedLabel = String(
+            (rawConfig && typeof rawConfig === 'object'
+              ? (rawConfig as Record<string, unknown>).packSizeLabel
+              : '') ?? '',
+          )
+            .trim()
+            .toLowerCase();
+          const availablePacks = packList.filter(
+            (pk) => pk && pk.isAvailable !== false && Number(pk.price) > 0,
+          );
+          const matchedPack =
+            (requestedLabel
+              ? availablePacks.find(
+                  (pk) =>
+                    String(pk.label ?? '')
+                      .trim()
+                      .toLowerCase() === requestedLabel,
+                )
+              : undefined) ??
+            availablePacks.find((pk) => pk.isDefault === true) ??
+            (availablePacks.length === 1 ? availablePacks[0] : undefined);
+          if (matchedPack) {
+            unitPrice = Number(matchedPack.price);
+            unitSnapshot =
+              String(matchedPack.label ?? '').trim() || prod.unitOfMeasure;
+            customConfigurationSnapshot = {
+              type: 'PACK_SIZE',
+              packSizeLabel: unitSnapshot,
+              normalizedAmount: Number(matchedPack.normalizedAmount ?? 0),
+              unit: String(matchedPack.unit ?? prod.unitOfMeasure),
+              price: unitPrice,
+            };
           }
         }
       } else {

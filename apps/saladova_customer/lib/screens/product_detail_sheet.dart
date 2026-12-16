@@ -37,13 +37,7 @@ class _ProductDetailSheetState extends State<ProductDetailSheet> {
       }
       final packSizes = widget.product.effectivePackSizes;
       if (packSizes.isNotEmpty) {
-        _selectedPackSize = packSizes.firstWhere(
-          (s) => s.isDefault && s.isAvailable,
-          orElse: () => packSizes.firstWhere(
-            (s) => s.isAvailable,
-            orElse: () => packSizes.first,
-          ),
-        );
+        _selectedPackSize = widget.product.defaultPackSizeOption;
       }
     }
   }
@@ -111,13 +105,23 @@ class _ProductDetailSheetState extends State<ProductDetailSheet> {
           ),
 
           // Bottom Action Bar
-          Container(
-            padding: const EdgeInsets.all(AppSpacing.space6),
-            decoration: const BoxDecoration(
-              color: AppColors.pureWhite,
-              border: Border(top: BorderSide(color: AppColors.borderSubtle)),
-            ),
-            child: Row(
+          Builder(
+            builder: (context) {
+              final viewBottom = MediaQuery.viewPaddingOf(context).bottom;
+              final padBottom = MediaQuery.paddingOf(context).bottom;
+              final bottomInset = viewBottom > padBottom ? viewBottom : padBottom;
+              return Container(
+                padding: EdgeInsets.fromLTRB(
+                  AppSpacing.space6,
+                  AppSpacing.space4,
+                  AppSpacing.space6,
+                  AppSpacing.space5 + bottomInset,
+                ),
+                decoration: const BoxDecoration(
+                  color: AppColors.pureWhite,
+                  border: Border(top: BorderSide(color: AppColors.borderSubtle)),
+                ),
+                child: Row(
               children: [
                 // Quantity Stepper
                 Container(
@@ -162,6 +166,8 @@ class _ProductDetailSheetState extends State<ProductDetailSheet> {
                 ),
               ],
             ),
+          );
+            },
           ),
         ],
       ),
@@ -447,8 +453,10 @@ class _ProductDetailSheetState extends State<ProductDetailSheet> {
           spacing: 10,
           runSpacing: 10,
           children: packSizes.map((option) {
-            final isSelected = _selectedPackSize?.id == option.id;
             final isAvailable = option.isAvailable;
+            final isSelected = isAvailable &&
+                _selectedPackSize != null &&
+                _selectedPackSize!.id == option.id;
 
             return GestureDetector(
               onTap: isAvailable
@@ -460,38 +468,54 @@ class _ProductDetailSheetState extends State<ProductDetailSheet> {
                   : null,
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 160),
-                constraints: const BoxConstraints(minWidth: 96),
+                constraints: const BoxConstraints(minWidth: 108),
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                 decoration: BoxDecoration(
                   color: !isAvailable
                       ? const Color(0xFFF6F5F8)
-                      : (isSelected ? const Color(0xFFF4EFFA) : Colors.white),
+                      : (isSelected
+                          ? const Color(0xFFF3EBFF)
+                          : const Color(0xFFFAFAFC)),
                   borderRadius: BorderRadius.circular(14),
                   border: Border.all(
                     color: !isAvailable
                         ? const Color(0xFFE7E4EE)
                         : (isSelected
-                            ? AppColors.selectedBorder
-                            : const Color(0xFFE5E0EE)),
-                    width: isSelected ? 1.5 : 1.0,
+                            ? AppColors.brandPurple
+                            : const Color(0xFFE2DFEC)),
+                    width: isSelected ? 1.8 : 1.0,
                   ),
                 ),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      option.label,
-                      style: TextStyle(
-                        fontFamily: 'Poppins',
-                        fontSize: 13,
-                        fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
-                        color: !isAvailable
-                            ? const Color(0xFFA29CB2)
-                            : (isSelected
-                                ? const Color(0xFF500073)
-                                : const Color(0xFF272139)),
-                      ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (isSelected) ...[
+                          const Icon(
+                            Icons.check_circle_rounded,
+                            size: 15,
+                            color: AppColors.brandPurple,
+                          ),
+                          const SizedBox(width: 5),
+                        ],
+                        Text(
+                          option.label,
+                          style: TextStyle(
+                            fontFamily: 'Poppins',
+                            fontSize: 13,
+                            fontWeight:
+                                isSelected ? FontWeight.w700 : FontWeight.w600,
+                            color: !isAvailable
+                                ? const Color(0xFFA29CB2)
+                                : (isSelected
+                                    ? AppColors.brandPurple
+                                    : const Color(0xFF272139)),
+                          ),
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 2),
                     Text(

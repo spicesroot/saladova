@@ -741,27 +741,35 @@ export class SubscriptionsService {
 
   // 12. Admin Subscription Management & Metrics
   async getAdminDashboardMetrics() {
-    const total = await this.prisma.subscription.count();
-    const active = await this.prisma.subscription.count({ where: { status: 'ACTIVE' } });
-    const pendingPayment = await this.prisma.subscription.count({ where: { status: 'PENDING_PAYMENT' } });
-    const paused = await this.prisma.subscription.count({ where: { status: 'PAUSED' } });
-    const expired = await this.prisma.subscription.count({ where: { status: 'EXPIRED' } });
-
     const today = new Date();
     today.setHours(0, 0, 0, 0);
-    const scheduledToday = await this.prisma.subscriptionDelivery.count({
-      where: {
-        deliveryDate: today,
-        status: { in: ['SCHEDULED', 'PREPARING'] },
-      },
-    });
+
+    const [statusGroups, scheduledToday] = await Promise.all([
+      this.prisma.subscription.groupBy({
+        by: ['status'],
+        _count: { _all: true },
+      }),
+      this.prisma.subscriptionDelivery.count({
+        where: {
+          deliveryDate: today,
+          status: { in: ['SCHEDULED', 'PREPARING'] },
+        },
+      }),
+    ]);
+
+    const counts = new Map<string, number>();
+    let total = 0;
+    for (const row of statusGroups) {
+      counts.set(row.status, row._count._all);
+      total += row._count._all;
+    }
 
     return {
       total,
-      active,
-      pendingPayment,
-      paused,
-      expired,
+      active: counts.get('ACTIVE') ?? 0,
+      pendingPayment: counts.get('PENDING_PAYMENT') ?? 0,
+      paused: counts.get('PAUSED') ?? 0,
+      expired: counts.get('EXPIRED') ?? 0,
       scheduledToday,
     };
   }

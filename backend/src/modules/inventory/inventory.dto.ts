@@ -1,5 +1,10 @@
 import { IsNotEmpty, IsString, IsNumber, IsOptional, IsEnum, Min } from 'class-validator';
 
+export enum BusinessDivisionDto {
+  SALADOVA_FRESH = 'SALADOVA_FRESH',
+  SPICES_ROOTS_PANTRY = 'SPICES_ROOTS_PANTRY',
+}
+
 export enum InventoryMovementTypeDto {
   STOCK_RECEIVED = 'STOCK_RECEIVED',
   STOCK_ADJUSTMENT = 'STOCK_ADJUSTMENT',
@@ -19,6 +24,10 @@ export class CreateInventoryItemDto {
   @IsNotEmpty()
   @IsString()
   name: string;
+
+  @IsOptional()
+  @IsEnum(BusinessDivisionDto)
+  division?: BusinessDivisionDto;
 
   @IsNotEmpty()
   @IsString()
@@ -63,6 +72,10 @@ export class UpdateInventoryItemDto {
   name?: string;
 
   @IsOptional()
+  @IsEnum(BusinessDivisionDto)
+  division?: BusinessDivisionDto;
+
+  @IsOptional()
   @IsString()
   category?: string;
 
@@ -102,6 +115,10 @@ export class ManualStockAdjustmentDto {
   @IsNotEmpty()
   @IsNumber()
   quantityDelta: number; // positive for addition/receipt, negative for wastage/expiry/correction
+
+  @IsOptional()
+  @IsString()
+  unitOfMeasure?: string;
 
   @IsNotEmpty()
   @IsString()

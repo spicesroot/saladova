@@ -16,6 +16,34 @@ class SaladovaImage extends StatelessWidget {
   final Widget? errorWidget;
   final bool isNetwork;
 
+  /// Optional API origin (e.g. `https://saladova-api-saladovawork-3445.vercel.app`)
+  /// used to resolve relative `/api/v1/media/public/...` paths.
+  static String defaultApiOrigin =
+      'https://saladova-api-saladovawork-3445.vercel.app';
+
+  static void configureApiOriginFromBaseUrl(String apiBaseUrl) {
+    final uri = Uri.tryParse(apiBaseUrl.trim());
+    if (uri != null && uri.hasScheme && uri.host.isNotEmpty) {
+      defaultApiOrigin =
+          uri.hasPort ? '${uri.scheme}://${uri.host}:${uri.port}' : '${uri.scheme}://${uri.host}';
+    }
+  }
+
+  static String resolvePath(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return trimmed;
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+      return trimmed;
+    }
+    if (trimmed.startsWith('/')) {
+      final origin = defaultApiOrigin.endsWith('/')
+          ? defaultApiOrigin.substring(0, defaultApiOrigin.length - 1)
+          : defaultApiOrigin;
+      return '$origin$trimmed';
+    }
+    return trimmed;
+  }
+
   const SaladovaImage({
     super.key,
     required this.path,
@@ -59,11 +87,14 @@ class SaladovaImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final resolvedPath = resolvePath(path);
     Widget imageWidget;
 
-    if (isNetwork || path.startsWith('http://') || path.startsWith('https://')) {
+    if (isNetwork ||
+        resolvedPath.startsWith('http://') ||
+        resolvedPath.startsWith('https://')) {
       imageWidget = Image.network(
-        path,
+        resolvedPath,
         width: width,
         height: height,
         fit: fit,
@@ -80,7 +111,7 @@ class SaladovaImage extends StatelessWidget {
       );
     } else {
       imageWidget = Image.asset(
-        path,
+        resolvedPath,
         width: width,
         height: height,
         fit: fit,

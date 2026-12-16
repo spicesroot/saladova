@@ -21,8 +21,13 @@ class _ToppingCategoryMeta {
 /// and live total calculation.
 class WebsiteProductDetailPage extends StatefulWidget {
   final String slug;
+  final CatalogProduct? initialProduct;
 
-  const WebsiteProductDetailPage({super.key, required this.slug});
+  const WebsiteProductDetailPage({
+    super.key,
+    required this.slug,
+    this.initialProduct,
+  });
 
   @override
   State<WebsiteProductDetailPage> createState() =>
@@ -362,6 +367,33 @@ class _WebsiteProductDetailPageState extends State<WebsiteProductDetailPage> {
           : _allAddOns;
 
   List<CustomizationAddOnItem> _availableAddOnsFor(CatalogProduct product) {
+    final recipeAddOns = product.ingredientBreakdown
+        .where((ing) =>
+            (ing.grams > 0 || ing.extraPrice > 0) &&
+            (ing.groupKey.isNotEmpty || ing.extraPrice > 0))
+        .map((ing) {
+      final matched = _effectiveAddOns
+          .where((a) => a.name.toLowerCase() == ing.name.toLowerCase())
+          .firstOrNull;
+      return CustomizationAddOnItem(
+        id: ing.id.isNotEmpty
+            ? ing.id
+            : (matched?.id ?? 'recipe-${ing.name.toLowerCase()}'),
+        name: ing.name,
+        categoryKey: ing.groupKey.isNotEmpty
+            ? ing.groupKey
+            : (matched?.categoryKey ?? 'TOPPINGS'),
+        grams: ing.grams > 0 ? ing.grams : (matched?.grams ?? 50),
+        price: ing.extraPrice,
+        imagePath: (ing.imagePath != null && ing.imagePath!.isNotEmpty)
+            ? ing.imagePath!
+            : (matched?.imagePath ?? ''),
+      );
+    }).toList();
+    if (recipeAddOns.isNotEmpty) {
+      return recipeAddOns;
+    }
+
     if (product.assignedAddOnIds.isNotEmpty) {
       final assignedSet = product.assignedAddOnIds.toSet();
       return _effectiveAddOns
@@ -451,7 +483,8 @@ class _WebsiteProductDetailPageState extends State<WebsiteProductDetailPage> {
     return ListenableBuilder(
       listenable: store,
       builder: (ctx, _) {
-        final product = store.findProductBySlugOrId(widget.slug);
+        final product =
+            widget.initialProduct ?? store.findProductBySlugOrId(widget.slug);
         if (product == null) {
           return WebsitePageShell(
             breadcrumbs: const [WebsiteBreadcrumbItem(label: 'Product Details')],
@@ -827,47 +860,81 @@ class _WebsiteProductDetailPageState extends State<WebsiteProductDetailPage> {
             spacing: 10,
             runSpacing: 10,
             children: product.effectivePackSizes.map((opt) {
-              final selected = _selectedPackSize?.id == opt.id;
+              final selected = opt.isAvailable &&
+                  _selectedPackSize != null &&
+                  _selectedPackSize!.id == opt.id;
               return InkWell(
                 onTap: opt.isAvailable
                     ? () => setState(() => _selectedPackSize = opt)
                     : null,
                 borderRadius: BorderRadius.circular(14),
-                child: Container(
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 160),
+                  constraints: const BoxConstraints(minWidth: 112),
                   padding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                   decoration: BoxDecoration(
-                    color: selected
-                        ? AppColors.lavenderLight
-                        : AppColors.pureWhite,
+                    color: !opt.isAvailable
+                        ? const Color(0xFFF5F4F8)
+                        : (selected
+                            ? const Color(0xFFF3EBFF)
+                            : const Color(0xFFFAFAFC)),
                     borderRadius: BorderRadius.circular(14),
                     border: Border.all(
-                      color: selected
-                          ? AppColors.brandPurple
-                          : AppColors.borderSubtle,
-                      width: selected ? 1.6 : 1.0,
+                      color: !opt.isAvailable
+                          ? const Color(0xFFE7E4EE)
+                          : (selected
+                              ? AppColors.brandPurple
+                              : const Color(0xFFE2DFEC)),
+                      width: selected ? 1.8 : 1.0,
                     ),
                   ),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (selected) ...[
+                            const Icon(
+                              Icons.check_circle_rounded,
+                              size: 16,
+                              color: AppColors.brandPurple,
+                            ),
+                            const SizedBox(width: 6),
+                          ],
+                          Text(
+                            opt.label,
+                            style: TextStyle(
+                              fontFamily: 'Poppins',
+                              fontSize: 13.5,
+                              fontWeight:
+                                  selected ? FontWeight.w700 : FontWeight.w600,
+                              color: !opt.isAvailable
+                                  ? const Color(0xFFA29CB2)
+                                  : (selected
+                                      ? AppColors.brandPurple
+                                      : AppColors.darkCharcoal),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 2),
                       Text(
-                        opt.label,
+                        opt.isAvailable
+                            ? '₹${opt.price.toStringAsFixed(0)}'
+                            : 'Out of stock',
                         style: TextStyle(
                           fontFamily: 'Poppins',
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w700,
-                          color: selected
-                              ? AppColors.brandPurple
-                              : AppColors.darkCharcoal,
-                        ),
-                      ),
-                      Text(
-                        '₹${opt.price.toStringAsFixed(0)}',
-                        style: const TextStyle(
-                          fontFamily: 'Poppins',
                           fontSize: 12,
-                          color: AppColors.textMuted,
+                          fontWeight:
+                              selected ? FontWeight.w700 : FontWeight.w500,
+                          color: !opt.isAvailable
+                              ? const Color(0xFFA29CB2)
+                              : (selected
+                                  ? const Color(0xFF3E0059)
+                                  : AppColors.textMuted),
                         ),
                       ),
                     ],
@@ -909,7 +976,7 @@ class _WebsiteProductDetailPageState extends State<WebsiteProductDetailPage> {
             ),
           ),
           const SizedBox(height: 22),
-          if (product.ingredientBreakdown.isNotEmpty) ...[
+          if (product.ingredientBreakdown.any((ing) => ing.grams > 0)) ...[
             const Text(
               'What Is Inside This Bowl',
               style: TextStyle(
@@ -922,7 +989,9 @@ class _WebsiteProductDetailPageState extends State<WebsiteProductDetailPage> {
             Wrap(
               spacing: 10,
               runSpacing: 10,
-              children: product.ingredientBreakdown.map((ing) {
+              children: product.ingredientBreakdown
+                  .where((ing) => ing.grams > 0)
+                  .map((ing) {
                 return Container(
                   padding: const EdgeInsets.fromLTRB(6, 6, 12, 6),
                   decoration: BoxDecoration(
@@ -1167,72 +1236,59 @@ class _WebsiteProductDetailPageState extends State<WebsiteProductDetailPage> {
                 ),
               ),
               const SizedBox(height: 6),
-              Wrap(
-                spacing: 20,
-                runSpacing: 12,
-                alignment: WrapAlignment.spaceBetween,
-                crossAxisAlignment: WrapCrossAlignment.end,
-                children: [
-                  const Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Add Extra Toppings, Proteins & Dressings',
-                        style: TextStyle(
-                          fontFamily: 'Poppins',
-                          fontSize: 28,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: -0.6,
-                          color: AppColors.brandPurple,
-                        ),
-                      ),
-                      SizedBox(height: 6),
-                      Text(
-                        'Browse 10 culinary ingredient categories with portion weights and instant pricing updates.',
-                        style: TextStyle(
-                          fontFamily: 'Poppins',
-                          fontSize: 14.5,
-                          color: AppColors.textMuted,
-                        ),
-                      ),
-                    ],
-                  ),
-                  InkWell(
-                    onTap: () =>
-                        setState(() => _activeToppingCategory = 'ALL'),
+              const Text(
+                'Add Extra Toppings, Proteins & Dressings',
+                style: TextStyle(
+                  fontFamily: 'Poppins',
+                  fontSize: 28,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: -0.6,
+                  color: AppColors.brandPurple,
+                ),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'Browse 10 culinary ingredient categories with portion weights and instant pricing updates.',
+                style: TextStyle(
+                  fontFamily: 'Poppins',
+                  fontSize: 14.5,
+                  color: AppColors.textMuted,
+                ),
+              ),
+              const SizedBox(height: 16),
+              InkWell(
+                onTap: () => setState(() => _activeToppingCategory = 'ALL'),
+                borderRadius: BorderRadius.circular(24),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 160),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: _activeToppingCategory == 'ALL'
+                        ? AppColors.brandPurple
+                        : AppColors.pureWhite,
                     borderRadius: BorderRadius.circular(24),
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 160),
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 18, vertical: 10),
-                      decoration: BoxDecoration(
-                        color: _activeToppingCategory == 'ALL'
-                            ? AppColors.brandPurple
-                            : AppColors.pureWhite,
-                        borderRadius: BorderRadius.circular(24),
-                        border: Border.all(
-                          color: _activeToppingCategory == 'ALL'
-                              ? AppColors.brandPurple
-                              : AppColors.borderSubtle,
-                          width: 1.4,
-                        ),
-                      ),
-                      child: Text(
-                        'All Categories (${availableAddOns.length})',
-                        style: TextStyle(
-                          fontFamily: 'Poppins',
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          color: _activeToppingCategory == 'ALL'
-                              ? AppColors.pureWhite
-                              : AppColors.brandPurple,
-                        ),
-                      ),
+                    border: Border.all(
+                      color: _activeToppingCategory == 'ALL'
+                          ? AppColors.brandPurple
+                          : AppColors.borderSubtle,
+                      width: 1.4,
                     ),
                   ),
-                ],
+                  child: Text(
+                    'All Categories (${availableAddOns.length})',
+                    style: TextStyle(
+                      fontFamily: 'Poppins',
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: _activeToppingCategory == 'ALL'
+                          ? AppColors.pureWhite
+                          : AppColors.brandPurple,
+                    ),
+                  ),
+                ),
               ),
-              const SizedBox(height: 24),
+              const SizedBox(height: 16),
 
               // Multi-Row Ingredient Category Grid (5 per row on desktop, all visible together)
               Column(

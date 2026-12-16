@@ -48,6 +48,23 @@ class _PricingScreenState extends State<PricingScreen> {
   }
 
   Future<void> _load() async {
+    final query = <String, String>{
+      if (_searchCtrl.text.trim().isNotEmpty) 'search': _searchCtrl.text.trim(),
+    };
+    final cached = widget.session.apiClient.peekCachedGet(
+      '/admin/catalog/pricing-tiers',
+      query: query.isEmpty ? null : query,
+    );
+    if (cached != null) {
+      setState(() {
+        _products = (cached['data'] as List<dynamic>? ?? [])
+            .cast<Map<String, dynamic>>();
+        _isLoading = false;
+        _error = null;
+      });
+      return;
+    }
+
     setState(() {
       _isLoading = true;
       _error = null;

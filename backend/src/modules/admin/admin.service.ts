@@ -2,6 +2,9 @@ import { Injectable, NotFoundException, BadRequestException } from '@nestjs/comm
 import { PrismaService } from '../prisma/prisma.service';
 import { InventoryService } from '../inventory/inventory.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { OperationsService } from '../operations/operations.service';
+import { SubscriptionsService } from '../subscriptions/subscriptions.service';
+import { ReportsService } from '../reports/reports.service';
 import {
   UpdateOrderStatusDto,
   CreateAdminUserDto,
@@ -17,7 +20,247 @@ export class AdminService {
     private readonly prisma: PrismaService,
     private readonly inventoryService: InventoryService,
     private readonly notificationsService: NotificationsService,
+    private readonly operationsService: OperationsService,
+    private readonly subscriptionsService: SubscriptionsService,
+    private readonly reportsService: ReportsService,
   ) {}
+
+  async getDashboardSummary(isOwnerAdmin: boolean) {
+    const errors: Array<{ panel: string; message: string }> = [];
+
+    const safePanel = async <T>(
+      panel: string,
+      fn: () => Promise<T>,
+    ): Promise<T | null> => {
+      try {
+        return await fn();
+      } catch (err: any) {
+        errors.push({
+          panel,
+          message: err?.message ? String(err.message) : 'Panel unavailable',
+        });
+        return null;
+      }
+    };
+
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    // Fetch shared datasets once (exact same filters) instead of repeating across panels
+    const [
+      sharedInventoryItems,
+      sharedScheduledSubsToday,
+      sharedOrderMetrics,
+      kitchenPanel,
+      deliveryDashboard,
+      subscriptionGroups,
+      salesReport,
+    ] = await Promise.all([
+      safePanel('Inventory', () =>
+        this.prisma.inventoryItem.findMany({
+          where: { isActive: true },
+          include: { supplier: true },
+          orderBy: { name: 'asc' },
+        }),
+      ),
+      safePanel('Scheduled Subscriptions Today', () =>
+        this.prisma.subscriptionDelivery.count({
+          where: {
+            deliveryDate: today,
+            status: { in: ['SCHEDULED', 'PREPARING'] },
+          },
+        }),
+      ),
+      safePanel('Operations Metrics', async () => {
+        const [
+          totalOrdersToday,
+          activeSubscriptions,
+          totalCustomers,
+          totalProducts,
+          revenueResult,
+          subRevenueResult,
+        ] = await Promise.all([
+          this.prisma.order.count({ where: { createdAt: { gte: today } } }),
+          this.prisma.subscription.count({ where: { status: 'ACTIVE' } }),
+          this.prisma.customer.count({ where: { isActive: true } }),
+          this.prisma.product.count({ where: { isActive: true } }),
+          this.prisma.order.aggregate({
+            _sum: { totalAmount: true },
+            where: { paymentStatus: 'PAID', createdAt: { gte: today } },
+          }),
+          this.prisma.subscription.aggregate({
+            _sum: { prepaidAmount: true },
+            where: { paymentStatus: 'PAID', createdAt: { gte: today } },
+          }),
+        ]);
+        const dailyRevenue =
+          Number(revenueResult._sum.totalAmount ?? 0) +
+          Number(subRevenueResult._sum.prepaidAmount ?? 0);
+        return {
+          totalOrdersToday,
+          dailyRevenue: parseFloat(dailyRevenue.toFixed(2)),
+          activeSubscriptions,
+          totalCustomers,
+          totalProducts,
+        };
+      }),
+      safePanel('Kitchen Dashboard', async () => {
+        const [kitchen, orderStatusGroups, batchesCount] = await Promise.all([
+          this.prisma.kitchen.findFirst({ where: { isActive: true } }),
+          this.prisma.order.groupBy({
+            by: ['status'],
+            where: { deliveryDate: today },
+            _count: { _all: true },
+          }),
+          this.prisma.kitchenPreparationBatch.count({
+            where: { batchDate: today },
+          }),
+        ]);
+        const statusCountMap = new Map<string, number>();
+        let totalTodayOrders = 0;
+        for (const row of orderStatusGroups) {
+          statusCountMap.set(row.status, row._count._all);
+          totalTodayOrders += row._count._all;
+        }
+        return {
+          kitchen: kitchen
+            ? {
+                id: kitchen.id,
+                name: kitchen.name,
+                code: kitchen.code,
+                latitude: Number(kitchen.latitude),
+                longitude: Number(kitchen.longitude),
+                serviceRadiusKm: Number(kitchen.serviceRadiusKm),
+                dailyCapacityOrders: kitchen.dailyCapacityOrders,
+                openingTime: kitchen.openingTime,
+                closingTime: kitchen.closingTime,
+              }
+            : null,
+          totalTodayOrders,
+          receivedCount: statusCountMap.get('RECEIVED') ?? 0,
+          confirmedCount: statusCountMap.get('CONFIRMED') ?? 0,
+          preparingCount: statusCountMap.get('PREPARING') ?? 0,
+          readyDispatchCount: statusCountMap.get('READY_FOR_DISPATCH') ?? 0,
+          dispatchedCount: statusCountMap.get('DISPATCHED') ?? 0,
+          deliveredCount: statusCountMap.get('DELIVERED') ?? 0,
+          activeBatches: batchesCount,
+        };
+      }),
+      safePanel('Delivery Dashboard', () =>
+        this.operationsService.getDeliveryDashboard(),
+      ),
+      isOwnerAdmin
+        ? safePanel('Subscription Dashboard', () =>
+            this.prisma.subscription.groupBy({
+              by: ['status'],
+              _count: { _all: true },
+            }),
+          )
+        : Promise.resolve(null),
+      isOwnerAdmin
+        ? safePanel('Today Sales Report', () =>
+            this.reportsService.getSalesReports({ range: 'today' }),
+          )
+        : Promise.resolve(null),
+    ]);
+
+    // Derive Inventory Valuation + Low Stock Alerts from the single shared inventory fetch
+    let inventoryValuation: Record<string, any> | null = null;
+    let lowStockAlerts: any[] | null = null;
+    let totalAlertCount = 0;
+    if (sharedInventoryItems) {
+      let totalValuation = 0;
+      let lowStockCount = 0;
+      let outOfStockCount = 0;
+      const lowItems: any[] = [];
+      for (const item of sharedInventoryItems) {
+        const currentStock = Number(item.currentStock);
+        const unitCost = Number(item.unitCost);
+        const available = Number(item.availableStock);
+        const reorder = Number(item.reorderLevel);
+        totalValuation += currentStock * unitCost;
+        if (available <= 0) {
+          outOfStockCount++;
+          lowItems.push(item);
+        } else if (available <= reorder) {
+          lowStockCount++;
+          lowItems.push(item);
+        }
+      }
+      totalAlertCount = lowItems.length;
+      inventoryValuation = {
+        totalItems: sharedInventoryItems.length,
+        totalValuation: parseFloat(totalValuation.toFixed(2)),
+        lowStockCount,
+        outOfStockCount,
+      };
+      lowStockAlerts = lowItems;
+    }
+
+    const scheduledDeliveriesToday = sharedScheduledSubsToday ?? 0;
+
+    const adminMetrics = sharedOrderMetrics
+      ? {
+          ...sharedOrderMetrics,
+          lowStockCount: totalAlertCount,
+          scheduledDeliveriesToday,
+          timestamp: new Date().toISOString(),
+        }
+      : null;
+
+    const kitchenDashboard = kitchenPanel
+      ? {
+          kitchen: kitchenPanel.kitchen,
+          metrics: {
+            totalTodayOrders: kitchenPanel.totalTodayOrders,
+            receivedCount: kitchenPanel.receivedCount,
+            confirmedCount: kitchenPanel.confirmedCount,
+            preparingCount: kitchenPanel.preparingCount,
+            readyDispatchCount: kitchenPanel.readyDispatchCount,
+            dispatchedCount: kitchenPanel.dispatchedCount,
+            deliveredCount: kitchenPanel.deliveredCount,
+            scheduledSubsCount: scheduledDeliveriesToday,
+            activeBatches: kitchenPanel.activeBatches,
+            totalMealsToPrepare:
+              kitchenPanel.totalTodayOrders + scheduledDeliveriesToday,
+          },
+        }
+      : null;
+
+    let subscriptionDashboard: Record<string, any> | null = null;
+    if (isOwnerAdmin && subscriptionGroups) {
+      const counts = new Map<string, number>();
+      let total = 0;
+      for (const row of subscriptionGroups) {
+        counts.set(row.status, row._count._all);
+        total += row._count._all;
+      }
+      subscriptionDashboard = {
+        total,
+        active: counts.get('ACTIVE') ?? 0,
+        pendingPayment: counts.get('PENDING_PAYMENT') ?? 0,
+        paused: counts.get('PAUSED') ?? 0,
+        expired: counts.get('EXPIRED') ?? 0,
+        scheduledToday: scheduledDeliveriesToday,
+      };
+    }
+
+    return {
+      success: true,
+      data: {
+        kitchenDashboard,
+        adminMetrics,
+        inventoryValuation,
+        lowStockAlerts,
+        deliveryDashboard:
+          (deliveryDashboard as any)?.data ?? deliveryDashboard ?? null,
+        subscriptionDashboard,
+        salesReport: (salesReport as any)?.data ?? salesReport ?? null,
+        errors,
+        timestamp: new Date().toISOString(),
+      },
+    };
+  }
 
   async getDashboardMetrics() {
     const today = new Date();
@@ -30,6 +273,8 @@ export class AdminService {
       totalProducts,
       lowStockCount,
       scheduledDeliveriesToday,
+      revenueResult,
+      subRevenueResult,
     ] = await Promise.all([
       this.prisma.order.count({
         where: { createdAt: { gte: today } },
@@ -55,23 +300,21 @@ export class AdminService {
           status: { in: ['SCHEDULED', 'PREPARING'] },
         },
       }),
+      this.prisma.order.aggregate({
+        _sum: { totalAmount: true },
+        where: {
+          paymentStatus: 'PAID',
+          createdAt: { gte: today },
+        },
+      }),
+      this.prisma.subscription.aggregate({
+        _sum: { prepaidAmount: true },
+        where: {
+          paymentStatus: 'PAID',
+          createdAt: { gte: today },
+        },
+      }),
     ]);
-
-    const revenueResult = await this.prisma.order.aggregate({
-      _sum: { totalAmount: true },
-      where: {
-        paymentStatus: 'PAID',
-        createdAt: { gte: today },
-      },
-    });
-
-    const subRevenueResult = await this.prisma.subscription.aggregate({
-      _sum: { prepaidAmount: true },
-      where: {
-        paymentStatus: 'PAID',
-        createdAt: { gte: today },
-      },
-    });
 
     const dailyRevenue =
       Number(revenueResult._sum.totalAmount ?? 0) + Number(subRevenueResult._sum.prepaidAmount ?? 0);
@@ -173,13 +416,20 @@ export class AdminService {
         skip,
         take: limit,
         orderBy: { createdAt: 'desc' },
-        include: {
-          customer: true,
-          deliverySlot: true,
-          deliveryAddress: true,
-          items: true,
+        select: {
+          id: true,
+          orderNumber: true,
+          status: true,
+          paymentStatus: true,
+          paymentMethod: true,
+          totalAmount: true,
+          deliveryDate: true,
+          createdAt: true,
+          customer: { select: { fullName: true, phone: true } },
+          deliverySlot: { select: { name: true } },
+          _count: { select: { items: true } },
           deliveryAssignments: {
-            include: { deliveryPersonnel: true },
+            select: { deliveryPersonnel: { select: { name: true } } },
             take: 1,
             orderBy: { assignedAt: 'desc' },
           },
@@ -205,7 +455,7 @@ export class AdminService {
           totalAmount: Number(o.totalAmount),
           deliveryDate: o.deliveryDate.toISOString().split('T')[0],
           deliverySlot: o.deliverySlot.name,
-          itemsCount: o.items.length,
+          itemsCount: o._count.items,
           assignedAgent: o.deliveryAssignments[0]?.deliveryPersonnel.name || null,
           createdAt: o.createdAt,
         })),

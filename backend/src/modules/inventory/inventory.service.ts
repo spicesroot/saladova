@@ -7,13 +7,38 @@ import {
   ManualStockAdjustmentDto,
   CreateRecipeDto,
 } from './inventory.dto';
+import {
+  assertUnitsCompatible,
+  convertQuantity,
+  normalizeUnit,
+} from './unit-conversion.util';
 
 @Injectable()
 export class InventoryService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async getItems(query?: { category?: string; search?: string; lowStockOnly?: boolean }) {
-    const where: any = { isActive: true };
+  private buildDivisionWhere(division?: string): Record<string, unknown> {
+    const clean = (division ?? '').trim().toUpperCase();
+    if (!clean) return {};
+    if (clean === 'UNCLASSIFIED') return { division: null };
+    if (clean === 'SALADOVA_FRESH' || clean === 'SPICES_ROOTS_PANTRY') {
+      return { division: clean };
+    }
+    throw new BadRequestException(
+      `Invalid business division "${division}". Expected SALADOVA_FRESH, SPICES_ROOTS_PANTRY, or UNCLASSIFIED.`,
+    );
+  }
+
+  async getItems(query?: {
+    category?: string;
+    division?: string;
+    search?: string;
+    lowStockOnly?: boolean;
+  }) {
+    const where: any = {
+      isActive: true,
+      ...this.buildDivisionWhere(query?.division),
+    };
     if (query?.category) where.category = query.category;
     if (query?.search) {
       where.OR = [
@@ -58,13 +83,15 @@ export class InventoryService {
       throw new BadRequestException(`Item with SKU ${dto.sku} already exists.`);
     }
 
+    const canonicalUnit = normalizeUnit(dto.unitOfMeasure);
     const initialStock = dto.currentStock ?? 0;
     const item = await this.prisma.inventoryItem.create({
       data: {
         sku: dto.sku,
         name: dto.name,
+        division: (dto.division as any) ?? null,
         category: dto.category,
-        unitOfMeasure: dto.unitOfMeasure,
+        unitOfMeasure: canonicalUnit,
         currentStock: initialStock,
         reservedStock: 0,
         availableStock: initialStock,
@@ -101,6 +128,7 @@ export class InventoryService {
       where: { id },
       data: {
         name: dto.name,
+        ...(dto.division !== undefined ? { division: dto.division as any } : {}),
         category: dto.category,
         reorderLevel: dto.reorderLevel,
         maxStock: dto.maxStock,
@@ -127,7 +155,15 @@ export class InventoryService {
     const item = await this.getItemById(dto.inventoryItemId);
     const current = Number(item.currentStock);
     const reserved = Number(item.reservedStock);
-    const delta = Number(dto.quantityDelta);
+    const inputUnit = dto.unitOfMeasure
+      ? normalizeUnit(dto.unitOfMeasure)
+      : item.unitOfMeasure;
+    const rawDelta = Number(dto.quantityDelta);
+    const delta = convertQuantity(rawDelta, inputUnit, item.unitOfMeasure);
+    const conversionNote =
+      inputUnit !== normalizeUnit(item.unitOfMeasure)
+        ? ` (${rawDelta} ${inputUnit} -> ${delta} ${item.unitOfMeasure})`
+        : '';
 
     const newCurrent = current + delta;
     if (newCurrent < 0) {
@@ -160,7 +196,7 @@ export class InventoryService {
           previousStock: current,
           newStock: newCurrent,
           referenceType: 'MANUAL_ADJUSTMENT',
-          reason: dto.reason,
+          reason: `${dto.reason}${conversionNote}`,
           adminUserId,
           batchNumber: dto.batchNumber,
           expiryDate: dto.expiryDate ? new Date(dto.expiryDate) : null,
@@ -208,16 +244,24 @@ export class InventoryService {
     });
   }
 
-  async getLowStockAlerts() {
+  async getLowStockAlerts(division?: string) {
     const items = await this.prisma.inventoryItem.findMany({
-      where: { isActive: true },
+      where: {
+        isActive: true,
+        ...this.buildDivisionWhere(division),
+      },
       include: { supplier: true },
     });
     return items.filter((i) => Number(i.availableStock) <= Number(i.reorderLevel));
   }
 
-  async getValuationSummary() {
-    const items = await this.prisma.inventoryItem.findMany({ where: { isActive: true } });
+  async getValuationSummary(division?: string) {
+    const items = await this.prisma.inventoryItem.findMany({
+      where: {
+        isActive: true,
+        ...this.buildDivisionWhere(division),
+      },
+    });
     let totalValuation = 0;
     let lowStockCount = 0;
     let outOfStockCount = 0;
@@ -264,6 +308,28 @@ export class InventoryService {
     });
     if (!product) throw new NotFoundException('Product not found.');
 
+    const invIds = Array.from(new Set(dto.ingredients.map((i) => i.inventoryItemId)));
+    const invItems = await this.prisma.inventoryItem.findMany({
+      where: { id: { in: invIds } },
+    });
+    const invMap = new Map(invItems.map((it) => [it.id, it]));
+    const normalizedIngredients = dto.ingredients.map((ing) => {
+      const invItem = invMap.get(ing.inventoryItemId);
+      if (!invItem) {
+        throw new NotFoundException(`Inventory item with ID ${ing.inventoryItemId} not found.`);
+      }
+      assertUnitsCompatible(
+        ing.unitOfMeasure,
+        invItem.unitOfMeasure,
+        `Recipe ingredient "${invItem.name}"`,
+      );
+      return {
+        inventoryItemId: ing.inventoryItemId,
+        quantityPerPortion: ing.quantityPerPortion,
+        unitOfMeasure: normalizeUnit(ing.unitOfMeasure),
+      };
+    });
+
     const existingRecipe = await this.prisma.productRecipe.findFirst({
       where: { productId: dto.productId, isActive: true },
       orderBy: { version: 'desc' },
@@ -286,11 +352,7 @@ export class InventoryService {
         isActive: true,
         notes: dto.notes || `Production recipe v${newVersion} for ${product.name}`,
         ingredients: {
-          create: dto.ingredients.map((ing) => ({
-            inventoryItemId: ing.inventoryItemId,
-            quantityPerPortion: ing.quantityPerPortion,
-            unitOfMeasure: ing.unitOfMeasure,
-          })),
+          create: normalizedIngredients,
         },
       },
       include: {
@@ -398,6 +460,7 @@ export class InventoryService {
         unitOfMeasure: string;
         reqQuantity: number;
         reqUnit: string;
+        ingredientNames: string[];
       }> = [];
 
       for (const invId of sortedInvIds) {
@@ -425,10 +488,15 @@ export class InventoryService {
 
         const rawItem = rows[0];
         const currentAvailable = Number(rawItem.available_stock);
+        const convertedQty = convertQuantity(
+          req.quantity,
+          req.unit,
+          rawItem.unit_of_measure,
+        );
 
-        if (currentAvailable < req.quantity) {
+        if (currentAvailable < convertedQty) {
           throw new BadRequestException(
-            `Insufficient inventory for "${rawItem.name}" (SKU: ${rawItem.sku}). Requested: ${req.quantity} ${req.unit}, Available: ${currentAvailable} ${rawItem.unit_of_measure}.`,
+            `Insufficient inventory for "${rawItem.name}" (SKU: ${rawItem.sku}). Requested: ${convertedQty} ${rawItem.unit_of_measure}, Available: ${currentAvailable} ${rawItem.unit_of_measure}.`,
           );
         }
 
@@ -440,8 +508,9 @@ export class InventoryService {
           reservedStock: Number(rawItem.reserved_stock),
           availableStock: currentAvailable,
           unitOfMeasure: rawItem.unit_of_measure,
-          reqQuantity: req.quantity,
-          reqUnit: req.unit,
+          reqQuantity: convertedQty,
+          reqUnit: rawItem.unit_of_measure,
+          ingredientNames: req.ingredientNames,
         });
       }
 
@@ -458,6 +527,11 @@ export class InventoryService {
           },
         });
 
+        const traceSuffix =
+          item.ingredientNames.length > 0
+            ? ` [${item.ingredientNames.join(', ')}]`
+            : '';
+
         await tx.inventoryMovement.create({
           data: {
             inventoryItemId: item.id,
@@ -468,7 +542,7 @@ export class InventoryService {
             newStock: item.currentStock,
             referenceType: 'ORDER',
             referenceId: order.id,
-            reason: `Reserved for Order #${order.orderNumber}`,
+            reason: `Reserved for Order #${order.orderNumber}${traceSuffix}`,
             adminUserId: adminUserId || null,
           },
         });
@@ -533,8 +607,9 @@ export class InventoryService {
           id: string;
           current_stock: any;
           reserved_stock: any;
+          unit_of_measure: string;
         }>>`
-          SELECT id, current_stock, reserved_stock
+          SELECT id, current_stock, reserved_stock, unit_of_measure
           FROM inventory_items
           WHERE id = ${invId}::uuid
           FOR UPDATE
@@ -543,11 +618,16 @@ export class InventoryService {
         if (!rows || rows.length === 0) continue;
         const item = rows[0];
 
+        const convertedQty = convertQuantity(
+          req.quantity,
+          req.unit,
+          item.unit_of_measure,
+        );
         const currentStock = Number(item.current_stock);
         const currentReserved = Number(item.reserved_stock);
-        const newStock = Math.max(0, currentStock - req.quantity);
-        const newReserved = Math.max(0, currentReserved - req.quantity);
-        const newAvailable = newStock - newReserved;
+        const newStock = Math.max(0, Math.round((currentStock - convertedQty) * 10000) / 10000);
+        const newReserved = Math.max(0, Math.round((currentReserved - convertedQty) * 10000) / 10000);
+        const newAvailable = Math.round((newStock - newReserved) * 10000) / 10000;
 
         await tx.inventoryItem.update({
           where: { id: invId },
@@ -558,17 +638,22 @@ export class InventoryService {
           },
         });
 
+        const traceSuffix =
+          req.ingredientNames.length > 0
+            ? ` [${req.ingredientNames.join(', ')}]`
+            : '';
+
         await tx.inventoryMovement.create({
           data: {
             inventoryItemId: invId,
             movementType: 'STOCK_CONSUMED',
-            quantity: req.quantity,
-            unitOfMeasure: req.unit,
+            quantity: convertedQty,
+            unitOfMeasure: item.unit_of_measure,
             previousStock: currentStock,
             newStock,
             referenceType: 'ORDER',
             referenceId: order.id,
-            reason: `Consumed in fulfilment for Order #${order.orderNumber}`,
+            reason: `Consumed in fulfilment for Order #${order.orderNumber}${traceSuffix}`,
             adminUserId: adminUserId || null,
           },
         });
@@ -631,8 +716,9 @@ export class InventoryService {
           id: string;
           current_stock: any;
           reserved_stock: any;
+          unit_of_measure: string;
         }>>`
-          SELECT id, current_stock, reserved_stock
+          SELECT id, current_stock, reserved_stock, unit_of_measure
           FROM inventory_items
           WHERE id = ${invId}::uuid
           FOR UPDATE
@@ -641,9 +727,14 @@ export class InventoryService {
         if (!rows || rows.length === 0) continue;
         const item = rows[0];
 
+        const convertedQty = convertQuantity(
+          req.quantity,
+          req.unit,
+          item.unit_of_measure,
+        );
         const currentStock = Number(item.current_stock);
         const currentReserved = Number(item.reserved_stock);
-        const newReserved = Math.max(0, currentReserved - req.quantity);
+        const newReserved = Math.max(0, currentReserved - convertedQty);
         const newAvailable = currentStock - newReserved;
 
         await tx.inventoryItem.update({
@@ -654,17 +745,24 @@ export class InventoryService {
           },
         });
 
+        const traceSuffix =
+          req.ingredientNames.length > 0
+            ? ` [${req.ingredientNames.join(', ')}]`
+            : '';
+
         await tx.inventoryMovement.create({
           data: {
             inventoryItemId: invId,
             movementType: 'STOCK_RELEASED',
-            quantity: req.quantity,
-            unitOfMeasure: req.unit,
+            quantity: convertedQty,
+            unitOfMeasure: item.unit_of_measure,
             previousStock: currentStock,
             newStock: currentStock,
             referenceType: 'ORDER',
             referenceId: order.id,
-            reason: reason || `Released from cancelled Order #${order.orderNumber}`,
+            reason:
+              reason ||
+              `Released from cancelled Order #${order.orderNumber}${traceSuffix}`,
             adminUserId: adminUserId || null,
           },
         });
@@ -687,16 +785,627 @@ export class InventoryService {
     return this.prisma.$transaction(runInTransaction);
   }
 
-  // Helper: Calculate exact required inventory for an order, cleanly distinguishing finished goods vs recipes vs BYOS
-  private async calculateRequiredInventoryForOrder(order: any, txClient?: Prisma.TransactionClient): Promise<Map<string, { quantity: number; unit: string }>> {
+  // -------------------------------------------------------------
+  // SUBSCRIPTION DELIVERY INVENTORY LIFECYCLE
+  // -------------------------------------------------------------
+
+  async reserveSubscriptionDeliveryInventory(
+    subDeliveryId: string,
+    adminUserId?: string,
+    txClient?: Prisma.TransactionClient,
+  ) {
+    const runInTransaction = async (tx: Prisma.TransactionClient) => {
+      const subDelivery = await tx.subscriptionDelivery.findUnique({
+        where: { id: subDeliveryId },
+        include: { subscription: true },
+      });
+      if (!subDelivery) {
+        throw new NotFoundException('Subscription delivery not found.');
+      }
+      if (subDelivery.allocatedInventoryAt) {
+        return {
+          success: true,
+          message: 'Inventory already reserved for this subscription delivery.',
+          subDeliveryId,
+        };
+      }
+
+      const requiredQuantities =
+        await this.calculateRequiredInventoryForSubscriptionDelivery(
+          subDelivery,
+          tx,
+        );
+
+      if (requiredQuantities.size === 0) {
+        await tx.subscriptionDelivery.update({
+          where: { id: subDelivery.id },
+          data: { allocatedInventoryAt: new Date() },
+        });
+        return {
+          success: true,
+          message: 'No inventory required for subscription delivery.',
+          subDeliveryId: subDelivery.id,
+        };
+      }
+
+      const sortedInvIds = Array.from(requiredQuantities.keys()).sort();
+      const lockedItems: Array<{
+        id: string;
+        sku: string;
+        name: string;
+        currentStock: number;
+        reservedStock: number;
+        unitOfMeasure: string;
+        reqQuantity: number;
+        ingredientNames: string[];
+      }> = [];
+
+      for (const invId of sortedInvIds) {
+        const req = requiredQuantities.get(invId)!;
+        const rows = await tx.$queryRaw<
+          Array<{
+            id: string;
+            sku: string;
+            name: string;
+            current_stock: any;
+            reserved_stock: any;
+            available_stock: any;
+            unit_of_measure: string;
+          }>
+        >`
+          SELECT id, sku, name, current_stock, reserved_stock, available_stock, unit_of_measure
+          FROM inventory_items
+          WHERE id = ${invId}::uuid
+          FOR UPDATE
+        `;
+        if (!rows || rows.length === 0) {
+          throw new NotFoundException(`Inventory item with ID ${invId} not found.`);
+        }
+        const rawItem = rows[0];
+        const currentAvailable = Number(rawItem.available_stock);
+        const convertedQty = convertQuantity(
+          req.quantity,
+          req.unit,
+          rawItem.unit_of_measure,
+        );
+        if (currentAvailable < convertedQty) {
+          throw new BadRequestException(
+            `Insufficient inventory for "${rawItem.name}" (SKU: ${rawItem.sku}). Requested: ${convertedQty} ${rawItem.unit_of_measure}, Available: ${currentAvailable} ${rawItem.unit_of_measure}.`,
+          );
+        }
+        lockedItems.push({
+          id: rawItem.id,
+          sku: rawItem.sku,
+          name: rawItem.name,
+          currentStock: Number(rawItem.current_stock),
+          reservedStock: Number(rawItem.reserved_stock),
+          unitOfMeasure: rawItem.unit_of_measure,
+          reqQuantity: convertedQty,
+          ingredientNames: req.ingredientNames,
+        });
+      }
+
+      const subNum = subDelivery.subscription?.subscriptionNumber ?? subDelivery.id;
+      for (const item of lockedItems) {
+        const newReserved = item.reservedStock + item.reqQuantity;
+        const newAvailable = item.currentStock - newReserved;
+        await tx.inventoryItem.update({
+          where: { id: item.id },
+          data: { reservedStock: newReserved, availableStock: newAvailable },
+        });
+        const traceSuffix =
+          item.ingredientNames.length > 0
+            ? ` [${item.ingredientNames.join(', ')}]`
+            : '';
+        await tx.inventoryMovement.create({
+          data: {
+            inventoryItemId: item.id,
+            movementType: 'STOCK_RESERVED',
+            quantity: item.reqQuantity,
+            unitOfMeasure: item.unitOfMeasure,
+            previousStock: item.currentStock,
+            newStock: item.currentStock,
+            referenceType: 'SUBSCRIPTION_DELIVERY',
+            referenceId: subDelivery.id,
+            reason: `Reserved for Subscription #${subNum}${traceSuffix}`,
+            adminUserId: adminUserId || null,
+          },
+        });
+      }
+
+      await tx.subscriptionDelivery.update({
+        where: { id: subDelivery.id },
+        data: { allocatedInventoryAt: new Date() },
+      });
+
+      return {
+        success: true,
+        message: `Inventory reserved for subscription delivery #${subNum}.`,
+        subDeliveryId: subDelivery.id,
+      };
+    };
+
+    if (txClient) return runInTransaction(txClient);
+    return this.prisma.$transaction(runInTransaction);
+  }
+
+  async consumeSubscriptionDeliveryInventory(
+    subDeliveryId: string,
+    adminUserId?: string,
+    txClient?: Prisma.TransactionClient,
+  ) {
+    const runInTransaction = async (tx: Prisma.TransactionClient) => {
+      const subDelivery = await tx.subscriptionDelivery.findUnique({
+        where: { id: subDeliveryId },
+        include: { subscription: true },
+      });
+      if (!subDelivery) {
+        throw new NotFoundException('Subscription delivery not found.');
+      }
+      if (subDelivery.consumedInventoryAt) {
+        return {
+          success: true,
+          message: 'Inventory already consumed for this subscription delivery.',
+          subDeliveryId,
+        };
+      }
+
+      const requiredQuantities =
+        await this.calculateRequiredInventoryForSubscriptionDelivery(
+          subDelivery,
+          tx,
+        );
+      const sortedInvIds = Array.from(requiredQuantities.keys()).sort();
+      const subNum = subDelivery.subscription?.subscriptionNumber ?? subDelivery.id;
+
+      for (const invId of sortedInvIds) {
+        const req = requiredQuantities.get(invId)!;
+        const rows = await tx.$queryRaw<
+          Array<{
+            id: string;
+            current_stock: any;
+            reserved_stock: any;
+            unit_of_measure: string;
+          }>
+        >`
+          SELECT id, current_stock, reserved_stock, unit_of_measure
+          FROM inventory_items
+          WHERE id = ${invId}::uuid
+          FOR UPDATE
+        `;
+        if (!rows || rows.length === 0) continue;
+        const item = rows[0];
+        const convertedQty = convertQuantity(
+          req.quantity,
+          req.unit,
+          item.unit_of_measure,
+        );
+        const currentStock = Number(item.current_stock);
+        const currentReserved = Number(item.reserved_stock);
+        const newStock = Math.max(0, Math.round((currentStock - convertedQty) * 10000) / 10000);
+        const newReserved = subDelivery.allocatedInventoryAt
+          ? Math.max(0, Math.round((currentReserved - convertedQty) * 10000) / 10000)
+          : currentReserved;
+        const newAvailable = Math.max(0, Math.round((newStock - newReserved) * 10000) / 10000);
+
+        await tx.inventoryItem.update({
+          where: { id: invId },
+          data: {
+            currentStock: newStock,
+            reservedStock: newReserved,
+            availableStock: newAvailable,
+          },
+        });
+
+        const traceSuffix =
+          req.ingredientNames.length > 0
+            ? ` [${req.ingredientNames.join(', ')}]`
+            : '';
+        await tx.inventoryMovement.create({
+          data: {
+            inventoryItemId: invId,
+            movementType: 'STOCK_CONSUMED',
+            quantity: convertedQty,
+            unitOfMeasure: item.unit_of_measure,
+            previousStock: currentStock,
+            newStock,
+            referenceType: 'SUBSCRIPTION_DELIVERY',
+            referenceId: subDelivery.id,
+            reason: `Consumed in fulfilment for Subscription #${subNum}${traceSuffix}`,
+            adminUserId: adminUserId || null,
+          },
+        });
+      }
+
+      await tx.subscriptionDelivery.update({
+        where: { id: subDelivery.id },
+        data: { consumedInventoryAt: new Date() },
+      });
+
+      return {
+        success: true,
+        message: `Inventory consumed for subscription delivery #${subNum}.`,
+        subDeliveryId: subDelivery.id,
+      };
+    };
+
+    if (txClient) return runInTransaction(txClient);
+    return this.prisma.$transaction(runInTransaction);
+  }
+
+  async releaseSubscriptionDeliveryInventory(
+    subDeliveryId: string,
+    adminUserId?: string,
+    reason?: string,
+    txClient?: Prisma.TransactionClient,
+  ) {
+    const runInTransaction = async (tx: Prisma.TransactionClient) => {
+      const subDelivery = await tx.subscriptionDelivery.findUnique({
+        where: { id: subDeliveryId },
+        include: { subscription: true },
+      });
+      if (
+        !subDelivery ||
+        !subDelivery.allocatedInventoryAt ||
+        subDelivery.consumedInventoryAt
+      ) {
+        return {
+          success: true,
+          message: 'No reserved inventory to release for subscription delivery.',
+        };
+      }
+
+      const requiredQuantities =
+        await this.calculateRequiredInventoryForSubscriptionDelivery(
+          subDelivery,
+          tx,
+        );
+      const sortedInvIds = Array.from(requiredQuantities.keys()).sort();
+      const subNum = subDelivery.subscription?.subscriptionNumber ?? subDelivery.id;
+
+      for (const invId of sortedInvIds) {
+        const req = requiredQuantities.get(invId)!;
+        const rows = await tx.$queryRaw<
+          Array<{
+            id: string;
+            current_stock: any;
+            reserved_stock: any;
+            unit_of_measure: string;
+          }>
+        >`
+          SELECT id, current_stock, reserved_stock, unit_of_measure
+          FROM inventory_items
+          WHERE id = ${invId}::uuid
+          FOR UPDATE
+        `;
+        if (!rows || rows.length === 0) continue;
+        const item = rows[0];
+        const convertedQty = convertQuantity(
+          req.quantity,
+          req.unit,
+          item.unit_of_measure,
+        );
+        const currentStock = Number(item.current_stock);
+        const currentReserved = Number(item.reserved_stock);
+        const newReserved = Math.max(0, currentReserved - convertedQty);
+        const newAvailable = currentStock - newReserved;
+
+        await tx.inventoryItem.update({
+          where: { id: invId },
+          data: { reservedStock: newReserved, availableStock: newAvailable },
+        });
+        const traceSuffix =
+          req.ingredientNames.length > 0
+            ? ` [${req.ingredientNames.join(', ')}]`
+            : '';
+        await tx.inventoryMovement.create({
+          data: {
+            inventoryItemId: invId,
+            movementType: 'STOCK_RELEASED',
+            quantity: convertedQty,
+            unitOfMeasure: item.unit_of_measure,
+            previousStock: currentStock,
+            newStock: currentStock,
+            referenceType: 'SUBSCRIPTION_DELIVERY',
+            referenceId: subDelivery.id,
+            reason:
+              reason ||
+              `Released from cancelled Subscription #${subNum}${traceSuffix}`,
+            adminUserId: adminUserId || null,
+          },
+        });
+      }
+
+      await tx.subscriptionDelivery.update({
+        where: { id: subDelivery.id },
+        data: { allocatedInventoryAt: null },
+      });
+
+      return {
+        success: true,
+        message: `Reserved inventory released for subscription delivery #${subNum}.`,
+      };
+    };
+
+    if (txClient) return runInTransaction(txClient);
+    return this.prisma.$transaction(runInTransaction);
+  }
+
+  async calculateRequiredInventoryForSubscriptionDelivery(
+    subDelivery: any,
+    txClient?: Prisma.TransactionClient,
+  ): Promise<Map<string, { quantity: number; unit: string; ingredientNames: string[] }>> {
     const client = txClient || this.prisma;
-    const requiredQuantities: Map<string, { quantity: number; unit: string }> = new Map();
+    const requiredQuantities: Map<
+      string,
+      { quantity: number; unit: string; ingredientNames: string[] }
+    > = new Map();
+    const meal = (subDelivery?.mealSnapshot as any) || {};
+    const quantityMultiplier = Number(meal.quantity ?? 1) || 1;
+
+    // 1. BYOS custom selections inside mealSnapshot
+    const selections = Array.isArray(meal.selections)
+      ? meal.selections
+      : Array.isArray(meal.customConfiguration?.selections)
+        ? meal.customConfiguration.selections
+        : [];
+    if (selections.length > 0) {
+      const libLookup = await this.loadIngredientLibraryLookup(client);
+      await this.accumulateByosSelections(
+        client,
+        selections,
+        quantityMultiplier,
+        libLookup,
+        requiredQuantities,
+      );
+      return requiredQuantities;
+    }
+
+    // 2. Product-based subscription meal (by productId or name)
+    let product: any = null;
+    if (typeof meal.productId === 'string' && meal.productId.trim()) {
+      product = await client.product.findUnique({
+        where: { id: meal.productId.trim() },
+        include: {
+          recipes: {
+            where: { isActive: true },
+            include: { ingredients: { include: { inventoryItem: true } } },
+            take: 1,
+          },
+        },
+      });
+    } else if (typeof meal.name === 'string' && meal.name.trim()) {
+      product = await client.product.findFirst({
+        where: {
+          name: { equals: meal.name.trim(), mode: 'insensitive' },
+          isActive: true,
+        },
+        include: {
+          recipes: {
+            where: { isActive: true },
+            include: { ingredients: { include: { inventoryItem: true } } },
+            take: 1,
+          },
+        },
+      });
+    }
+
+    if (
+      product &&
+      product.productType !== 'SPICES_ROOTS_PRODUCT' &&
+      product.recipes &&
+      product.recipes.length > 0
+    ) {
+      const recipe = product.recipes[0];
+      for (const ing of recipe.ingredients) {
+        const targetUnit = ing.inventoryItem?.unitOfMeasure ?? ing.unitOfMeasure;
+        const totalQty = Number(ing.quantityPerPortion) * quantityMultiplier;
+        this.addRequirement(
+          requiredQuantities,
+          ing.inventoryItemId,
+          totalQty,
+          ing.unitOfMeasure,
+          targetUnit,
+          ing.inventoryItem?.name,
+        );
+      }
+    }
+
+    return requiredQuantities;
+  }
+
+  private async accumulateByosSelections(
+    client: Prisma.TransactionClient | PrismaService,
+    selections: any[],
+    orderQty: number,
+    ingredientLibLookup: Map<
+      string,
+      {
+        id: string;
+        name: string;
+        inventoryItemId?: string;
+        grams?: number;
+        unitOfMeasure?: string;
+      }
+    >,
+    requiredQuantities: Map<
+      string,
+      { quantity: number; unit: string; ingredientNames: string[] }
+    >,
+  ) {
+    for (const sel of selections) {
+      const portions = Number(sel.portions ?? 1) || 1;
+      const libEntry = sel.ingredientId
+        ? ingredientLibLookup.get(String(sel.ingredientId))
+        : undefined;
+      const directInvId =
+        typeof sel.inventoryItemId === 'string' && sel.inventoryItemId.trim()
+          ? sel.inventoryItemId.trim()
+          : libEntry?.inventoryItemId;
+
+      if (directInvId) {
+        const invItem = await client.inventoryItem.findUnique({
+          where: { id: directInvId },
+        });
+        if (invItem) {
+          const rawQty =
+            Number(sel.grams ?? libEntry?.grams ?? 0) * portions * orderQty;
+          const sourceUnit =
+            (typeof sel.unitOfMeasure === 'string' && sel.unitOfMeasure.trim()) ||
+            libEntry?.unitOfMeasure ||
+            'g';
+          if (rawQty > 0) {
+            this.addRequirement(
+              requiredQuantities,
+              invItem.id,
+              rawQty,
+              sourceUnit,
+              invItem.unitOfMeasure,
+              libEntry?.name ?? sel.name ?? invItem.name,
+            );
+          }
+        }
+        continue;
+      }
+
+      if (sel.ingredientId) {
+        const byosIng = await client.byosIngredient.findUnique({
+          where: { id: sel.ingredientId },
+          include: { inventoryItem: true },
+        });
+        if (byosIng && byosIng.inventoryItemId) {
+          const portionQty =
+            Number(byosIng.standardPortionQty) * portions * orderQty;
+          const targetUnit =
+            byosIng.inventoryItem?.unitOfMeasure ?? byosIng.unitOfMeasure;
+          this.addRequirement(
+            requiredQuantities,
+            byosIng.inventoryItemId,
+            portionQty,
+            byosIng.unitOfMeasure,
+            targetUnit,
+            byosIng.name,
+          );
+        }
+      }
+    }
+  }
+
+  private addRequirement(
+    requiredQuantities: Map<
+      string,
+      { quantity: number; unit: string; ingredientNames: string[] }
+    >,
+    inventoryItemId: string,
+    quantity: number,
+    fromUnit: string,
+    targetUnit: string,
+    ingredientName?: string,
+  ) {
+    const converted = convertQuantity(quantity, fromUnit, targetUnit);
+    const current = requiredQuantities.get(inventoryItemId) || {
+      quantity: 0,
+      unit: targetUnit,
+      ingredientNames: [],
+    };
+    current.quantity = Math.round((current.quantity + converted) * 10000) / 10000;
+    if (ingredientName && !current.ingredientNames.includes(ingredientName)) {
+      current.ingredientNames.push(ingredientName);
+    }
+    requiredQuantities.set(inventoryItemId, current);
+  }
+
+  private async loadIngredientLibraryLookup(
+    client: Prisma.TransactionClient | PrismaService,
+  ): Promise<
+    Map<
+      string,
+      {
+        id: string;
+        name: string;
+        inventoryItemId?: string;
+        grams?: number;
+        unitOfMeasure?: string;
+      }
+    >
+  > {
+    const map = new Map<
+      string,
+      {
+        id: string;
+        name: string;
+        inventoryItemId?: string;
+        grams?: number;
+        unitOfMeasure?: string;
+      }
+    >();
+    const settings = await client.platformSetting.findMany({
+      where: {
+        OR: [
+          { key: 'ingredient_library' },
+          { key: { startsWith: 'ingredient_library_' } },
+        ],
+      },
+    });
+    for (const row of settings) {
+      if (!row.value) continue;
+      try {
+        const parsed = JSON.parse(row.value) as { items?: Array<Record<string, unknown>> };
+        if (!Array.isArray(parsed.items)) continue;
+        for (const item of parsed.items) {
+          const id = typeof item.id === 'string' ? item.id.trim() : '';
+          if (!id) continue;
+          map.set(id, {
+            id,
+            name: typeof item.name === 'string' ? item.name.trim() : id,
+            inventoryItemId:
+              typeof item.inventoryItemId === 'string' && item.inventoryItemId.trim()
+                ? item.inventoryItemId.trim()
+                : undefined,
+            grams: typeof item.grams === 'number' ? item.grams : undefined,
+            unitOfMeasure:
+              typeof item.unitOfMeasure === 'string' && item.unitOfMeasure.trim()
+                ? item.unitOfMeasure.trim()
+                : undefined,
+          });
+        }
+      } catch {
+        // Ignore malformed platformSetting JSON
+      }
+    }
+    return map;
+  }
+
+  // Helper: Calculate exact required inventory for an order, cleanly distinguishing finished goods vs recipes vs BYOS
+  async calculateRequiredInventoryForOrder(
+    order: any,
+    txClient?: Prisma.TransactionClient,
+    options?: { excludeSpicesRoots?: boolean },
+  ): Promise<Map<string, { quantity: number; unit: string; ingredientNames: string[] }>> {
+    const client = txClient || this.prisma;
+    const requiredQuantities: Map<
+      string,
+      { quantity: number; unit: string; ingredientNames: string[] }
+    > = new Map();
+    let ingredientLibLookup: Map<
+      string,
+      {
+        id: string;
+        name: string;
+        inventoryItemId?: string;
+        grams?: number;
+        unitOfMeasure?: string;
+      }
+    > | null = null;
 
     for (const item of order.items) {
       const orderQty = Number(item.quantity);
 
       // 1. Natural Products (Finished Goods)
       if (item.product?.productType === 'SPICES_ROOTS_PRODUCT') {
+        if (options?.excludeSpicesRoots) {
+          continue;
+        }
         let invItem = null;
 
         // A. Check if the product has a dedicated finished-good recipe mapping first
@@ -729,7 +1438,7 @@ export class InventoryService {
               OR: [
                 { sku: item.product.sku },
                 { sku: `INV-${item.product.sku}` },
-                { sku: item.product.sku.replace('SPICES-', 'INV-SPICES-') },
+                { sku: (item.product.sku ?? '').replace('SPICES-', 'INV-SPICES-') },
                 { name: item.product.name },
                 { name: { contains: item.product.name, mode: 'insensitive' } },
               ],
@@ -739,9 +1448,14 @@ export class InventoryService {
         }
 
         if (invItem) {
-          const current = requiredQuantities.get(invItem.id) || { quantity: 0, unit: invItem.unitOfMeasure };
-          current.quantity += orderQty;
-          requiredQuantities.set(invItem.id, current);
+          this.addRequirement(
+            requiredQuantities,
+            invItem.id,
+            orderQty,
+            invItem.unitOfMeasure,
+            invItem.unitOfMeasure,
+            item.product.name,
+          );
         }
         continue; // Crucial: Finished goods must NEVER fall through to fresh salad recipes!
       }
@@ -750,10 +1464,16 @@ export class InventoryService {
       if (item.product?.recipes && item.product.recipes.length > 0) {
         const recipe = item.product.recipes[0];
         for (const ing of recipe.ingredients) {
+          const targetUnit = ing.inventoryItem?.unitOfMeasure ?? ing.unitOfMeasure;
           const totalQty = Number(ing.quantityPerPortion) * orderQty;
-          const current = requiredQuantities.get(ing.inventoryItemId) || { quantity: 0, unit: ing.unitOfMeasure };
-          current.quantity += totalQty;
-          requiredQuantities.set(ing.inventoryItemId, current);
+          this.addRequirement(
+            requiredQuantities,
+            ing.inventoryItemId,
+            totalQty,
+            ing.unitOfMeasure,
+            targetUnit,
+            ing.inventoryItem?.name,
+          );
         }
       }
 
@@ -761,21 +1481,17 @@ export class InventoryService {
       if (item.customConfiguration) {
         const config = item.customConfiguration as any;
         const selections = config.selections || [];
-        for (const sel of selections) {
-          if (sel.ingredientId) {
-            const byosIng = await client.byosIngredient.findUnique({
-              where: { id: sel.ingredientId },
-            });
-            if (byosIng && byosIng.inventoryItemId) {
-              const portionQty = Number(byosIng.standardPortionQty) * orderQty;
-              const current = requiredQuantities.get(byosIng.inventoryItemId) || {
-                quantity: 0,
-                unit: byosIng.unitOfMeasure,
-              };
-              current.quantity += portionQty;
-              requiredQuantities.set(byosIng.inventoryItemId, current);
-            }
-          }
+        if (selections.length > 0 && !ingredientLibLookup) {
+          ingredientLibLookup = await this.loadIngredientLibraryLookup(client);
+        }
+        if (selections.length > 0 && ingredientLibLookup) {
+          await this.accumulateByosSelections(
+            client,
+            selections,
+            orderQty,
+            ingredientLibLookup,
+            requiredQuantities,
+          );
         }
       }
     }

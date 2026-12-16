@@ -40,7 +40,7 @@ class WebsiteFloatingDock extends StatelessWidget {
         }
 
         final showCart = store.cartItems.isNotEmpty && currentRoute != '/cart';
-        final showByos = currentRoute != '/build-your-own-salad';
+        final showByos = currentRoute == '/' || currentRoute == '/home';
 
         if (!showCart && !showByos) {
           return const SizedBox.shrink();

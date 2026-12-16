@@ -17,11 +17,13 @@ export class InventoryController {
   @Roles('Owner/Admin', 'Staff')
   async getItems(
     @Query('category') category?: string,
+    @Query('division') division?: string,
     @Query('search') search?: string,
     @Query('lowStockOnly') lowStockOnly?: string,
   ) {
     const items = await this.inventoryService.getItems({
       category,
+      division,
       search,
       lowStockOnly: lowStockOnly === 'true',
     });
@@ -75,15 +77,15 @@ export class InventoryController {
 
   @Get('alerts/low-stock')
   @Roles('Owner/Admin', 'Staff')
-  async getLowStockAlerts() {
-    const alerts = await this.inventoryService.getLowStockAlerts();
+  async getLowStockAlerts(@Query('division') division?: string) {
+    const alerts = await this.inventoryService.getLowStockAlerts(division);
     return { success: true, count: alerts.length, data: alerts };
   }
 
   @Get('valuation')
   @Roles('Owner/Admin', 'Staff')
-  async getValuationSummary() {
-    const valuation = await this.inventoryService.getValuationSummary();
+  async getValuationSummary(@Query('division') division?: string) {
+    const valuation = await this.inventoryService.getValuationSummary(division);
     return { success: true, data: valuation };
   }
 

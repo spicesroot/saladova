@@ -11,6 +11,8 @@ class CartItem {
   final List<String>? customizedAddOns;
   final double? basePrice;
   final double? extraPrice;
+  final String? variantKey;
+  final Map<String, dynamic>? configurationSnapshot;
 
   CartItem({
     required this.id,
@@ -25,6 +27,8 @@ class CartItem {
     this.customizedAddOns,
     this.basePrice,
     this.extraPrice,
+    this.variantKey,
+    this.configurationSnapshot,
   });
 
   double get total => price * quantity;

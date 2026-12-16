@@ -6,6 +6,7 @@ import {
   UpdateBatchStatusDto,
   CreateSupplierDto,
   CreatePurchaseOrderDto,
+  UpdatePurchaseOrderDto,
   ReceivePurchaseOrderDto,
   CreateDeliveryPersonnelDto,
   AssignDeliveryDto,
@@ -24,8 +25,11 @@ export class OperationsController {
 
   @Get('kitchen/dashboard')
   @Roles('Owner/Admin', 'Staff')
-  async getKitchenDashboard() {
-    return this.operationsService.getKitchenDashboard();
+  async getKitchenDashboard(
+    @Query('date') date?: string,
+    @Query('slotId') slotId?: string,
+  ) {
+    return this.operationsService.getKitchenDashboard({ date, slotId });
   }
 
   @Get('kitchen/configuration')
@@ -63,9 +67,24 @@ export class OperationsController {
 
   @Get('kitchen/batches')
   @Roles('Owner/Admin', 'Staff')
-  async getPreparationBatches(@Query('date') date?: string) {
-    const batches = await this.operationsService.getPreparationBatches(date);
+  async getPreparationBatches(
+    @Query('date') date?: string,
+    @Query('slotId') slotId?: string,
+    @Query('status') status?: string,
+  ) {
+    const batches = await this.operationsService.getPreparationBatches({
+      date,
+      slotId,
+      status,
+    });
     return { success: true, data: batches };
+  }
+
+  @Get('kitchen/batches/:id')
+  @Roles('Owner/Admin', 'Staff')
+  async getPreparationBatchById(@Param('id') id: string) {
+    const batch = await this.operationsService.getPreparationBatchById(id);
+    return { success: true, data: batch };
   }
 
   @Patch('kitchen/batches/:id/status')
@@ -82,7 +101,7 @@ export class OperationsController {
 
   @Get('kitchen/prep-sheet')
   @Roles('Owner/Admin', 'Staff')
-  async getDailyPrepSheet(@Query('date') date: string, @Query('slotId') slotId?: string) {
+  async getDailyPrepSheet(@Query('date') date?: string, @Query('slotId') slotId?: string) {
     const sheet = await this.operationsService.getDailyPrepSheet(date, slotId);
     return { success: true, data: sheet };
   }
@@ -93,9 +112,24 @@ export class OperationsController {
 
   @Get('suppliers')
   @Roles('Owner/Admin')
-  async getSuppliers() {
-    const suppliers = await this.operationsService.getSuppliers();
+  async getSuppliers(
+    @Query('search') search?: string,
+    @Query('division') division?: string,
+    @Query('isActive') isActive?: string,
+  ) {
+    const suppliers = await this.operationsService.getSuppliers({
+      search,
+      division,
+      isActive,
+    });
     return { success: true, data: suppliers };
+  }
+
+  @Get('suppliers/:id')
+  @Roles('Owner/Admin')
+  async getSupplierById(@Param('id') id: string) {
+    const supplier = await this.operationsService.getSupplierById(id);
+    return { success: true, data: supplier };
   }
 
   @Post('suppliers')
@@ -120,8 +154,22 @@ export class OperationsController {
 
   @Get('purchase-orders')
   @Roles('Owner/Admin')
-  async getPurchaseOrders(@Query('status') status?: string) {
-    const orders = await this.operationsService.getPurchaseOrders(status);
+  async getPurchaseOrders(
+    @Query('status') status?: string,
+    @Query('supplierId') supplierId?: string,
+    @Query('division') division?: string,
+    @Query('search') search?: string,
+    @Query('fromDate') fromDate?: string,
+    @Query('toDate') toDate?: string,
+  ) {
+    const orders = await this.operationsService.getPurchaseOrders({
+      status,
+      supplierId,
+      division,
+      search,
+      fromDate,
+      toDate,
+    });
     return { success: true, data: orders };
   }
 
@@ -140,6 +188,18 @@ export class OperationsController {
     return { success: true, message: 'Purchase order created and queued for approval.', data: po };
   }
 
+  @Patch('purchase-orders/:id')
+  @Roles('Owner/Admin')
+  async updatePurchaseOrder(
+    @Param('id') id: string,
+    @Body() dto: UpdatePurchaseOrderDto,
+    @Req() req: any,
+  ) {
+    const adminUserId = req.adminUser.sub;
+    const updated = await this.operationsService.updatePurchaseOrder(id, dto, adminUserId);
+    return { success: true, message: 'Purchase order updated.', data: updated };
+  }
+
   @Patch('purchase-orders/:id/approve')
   @Roles('Owner/Admin')
   async approvePurchaseOrder(@Param('id') id: string, @Req() req: any) {
@@ -154,6 +214,14 @@ export class OperationsController {
     const adminUserId = req.adminUser.sub;
     const ordered = await this.operationsService.markPoOrdered(id, adminUserId);
     return { success: true, message: 'PO status updated to ORDERED.', data: ordered };
+  }
+
+  @Patch('purchase-orders/:id/cancel')
+  @Roles('Owner/Admin')
+  async cancelPurchaseOrder(@Param('id') id: string, @Req() req: any) {
+    const adminUserId = req.adminUser.sub;
+    const cancelled = await this.operationsService.cancelPurchaseOrder(id, adminUserId);
+    return { success: true, message: 'Purchase order cancelled.', data: cancelled };
   }
 
   @Post('purchase-orders/:id/receive')

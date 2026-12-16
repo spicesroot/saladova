@@ -3,6 +3,7 @@ import 'package:saladova_design_system/saladova_design_system.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../models/website_section_config.dart';
 import '../../services/website_app_store.dart';
+import 'website_store_badge_button.dart';
 
 /// Reusable Global Footer rendered consistently across every customer-facing
 /// SALADOVA Website page (Homepage and all routed pages via `WebsitePageShell`).
@@ -469,7 +470,87 @@ class WebsiteGlobalFooter extends StatelessWidget {
             hoverColor: theme.linkHoverColor,
             onTap: null,
           ),
+        if (c.showAppDownloadBadges) _buildDownloadAppSection(context, cfg),
       ],
+    );
+  }
+
+  Widget _buildDownloadAppSection(
+    BuildContext context,
+    WebsiteFooterConfig cfg,
+  ) {
+    final c = cfg.contact;
+    final playUrl = (c.googlePlayUrl ?? '').trim();
+    final appleUrl = (c.appStoreUrl ?? '').trim();
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'DOWNLOAD OUR APP',
+            style: TextStyle(
+              fontFamily: 'Poppins',
+              fontSize: 11.5,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 1.1,
+              color: cfg.theme.headingColor,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            children: [
+              WebsiteStoreBadgeButton(
+                eyebrow: 'GET IT ON',
+                storeName: 'Google Play',
+                isGooglePlay: true,
+                onTap: () => _handleStoreBadgeTap(
+                  context,
+                  storeLabel: 'Google Play (Android)',
+                  url: playUrl,
+                ),
+              ),
+              WebsiteStoreBadgeButton(
+                eyebrow: 'Download on the',
+                storeName: 'App Store',
+                isGooglePlay: false,
+                onTap: () => _handleStoreBadgeTap(
+                  context,
+                  storeLabel: 'App Store (iOS)',
+                  url: appleUrl,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _handleStoreBadgeTap(
+    BuildContext context, {
+    required String storeLabel,
+    required String url,
+  }) {
+    if (url.isNotEmpty) {
+      _navigateRoute(context, url);
+      return;
+    }
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    messenger?.hideCurrentSnackBar();
+    messenger?.showSnackBar(
+      SnackBar(
+        content: Text(
+          'SALADOVA on $storeLabel is coming soon. Official store listing URL is not yet published.',
+          style: const TextStyle(fontFamily: 'Poppins', fontSize: 13),
+        ),
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: AppColors.brandPurple,
+        duration: const Duration(seconds: 3),
+      ),
     );
   }
 

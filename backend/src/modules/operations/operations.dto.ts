@@ -1,4 +1,5 @@
-import { IsNotEmpty, IsString, IsOptional, IsNumber, IsArray, IsEnum, Min } from 'class-validator';
+import { IsNotEmpty, IsString, IsOptional, IsNumber, IsArray, IsEnum, IsBoolean, Min } from 'class-validator';
+import { BusinessDivisionDto } from '../inventory/inventory.dto';
 
 export class UpdateKitchenConfigDto {
   @IsOptional()
@@ -81,6 +82,15 @@ export class CreateSupplierDto {
   @IsOptional()
   @IsString()
   notes?: string;
+
+  @IsOptional()
+  @IsArray()
+  @IsEnum(BusinessDivisionDto, { each: true })
+  divisions?: BusinessDivisionDto[];
+
+  @IsOptional()
+  @IsBoolean()
+  isActive?: boolean;
 }
 
 export class PurchaseOrderItemInputDto {
@@ -109,6 +119,10 @@ export class CreatePurchaseOrderDto {
   supplierId: string;
 
   @IsOptional()
+  @IsEnum(BusinessDivisionDto)
+  division?: BusinessDivisionDto;
+
+  @IsOptional()
   @IsString()
   expectedDeliveryDate?: string;
 
@@ -123,6 +137,33 @@ export class CreatePurchaseOrderDto {
   @IsNotEmpty()
   @IsArray()
   items: PurchaseOrderItemInputDto[];
+}
+
+export class UpdatePurchaseOrderDto {
+  @IsOptional()
+  @IsString()
+  supplierId?: string;
+
+  @IsOptional()
+  @IsEnum(BusinessDivisionDto)
+  division?: BusinessDivisionDto;
+
+  @IsOptional()
+  @IsString()
+  expectedDeliveryDate?: string;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  taxAmount?: number;
+
+  @IsOptional()
+  @IsString()
+  notes?: string;
+
+  @IsOptional()
+  @IsArray()
+  items?: PurchaseOrderItemInputDto[];
 }
 
 export class ReceiveStockItemDto {
@@ -152,6 +193,10 @@ export class ReceivePurchaseOrderDto {
   @IsOptional()
   @IsString()
   notes?: string;
+
+  @IsOptional()
+  @IsString()
+  receivedDate?: string;
 }
 
 export class CreateDeliveryPersonnelDto {

@@ -5,6 +5,7 @@ import {
   IsBoolean,
   IsEnum,
   IsInt,
+  IsIn,
   IsNotEmpty,
   IsNumber,
   IsObject,
@@ -92,6 +93,15 @@ export class CreateCategoryDto {
   @IsOptional()
   @IsBoolean()
   isActive?: boolean;
+
+  @IsOptional()
+  @IsIn(['FRESH_FOOD', 'NATURAL_PRODUCTS'])
+  division?: 'FRESH_FOOD' | 'NATURAL_PRODUCTS';
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  iconKey?: string | null;
 }
 
 export class UpdateCategoryDto {
@@ -126,6 +136,15 @@ export class UpdateCategoryDto {
   @IsOptional()
   @IsBoolean()
   isActive?: boolean;
+
+  @IsOptional()
+  @IsIn(['FRESH_FOOD', 'NATURAL_PRODUCTS'])
+  division?: 'FRESH_FOOD' | 'NATURAL_PRODUCTS';
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  iconKey?: string | null;
 }
 
 export class UpdateCatalogStatusDto {
@@ -157,12 +176,12 @@ export class CreateProductDto {
 
   @IsString()
   @IsNotEmpty()
-  @MaxLength(64)
+  @MaxLength(50)
   sku!: string;
 
   @IsString()
   @IsNotEmpty()
-  @MaxLength(160)
+  @MaxLength(150)
   name!: string;
 
   @IsOptional()
@@ -172,7 +191,7 @@ export class CreateProductDto {
 
   @IsOptional()
   @IsString()
-  @MaxLength(1000)
+  @MaxLength(512)
   imageUrl?: string | null;
 
   @IsEnum(ProductType)
@@ -195,7 +214,7 @@ export class CreateProductDto {
   @IsOptional()
   @IsString()
   @IsNotEmpty()
-  @MaxLength(32)
+  @MaxLength(20)
   unitOfMeasure?: string;
 
   @IsOptional()
@@ -362,7 +381,7 @@ export class UpdateProductDto {
   @IsOptional()
   @IsString()
   @IsNotEmpty()
-  @MaxLength(32)
+  @MaxLength(20)
   unitOfMeasure?: string;
 
   @IsOptional()
@@ -521,6 +540,15 @@ export class CustomizationAddOnDto {
   @IsOptional()
   @IsBoolean()
   isActive?: boolean;
+
+  @IsOptional()
+  @IsIn(['FRESH_FOOD', 'NATURAL_PRODUCTS'])
+  division?: 'FRESH_FOOD' | 'NATURAL_PRODUCTS';
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  iconKey?: string | null;
 }
 
 export class UpdateCustomizationAddOnsDto {

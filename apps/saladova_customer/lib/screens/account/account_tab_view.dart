@@ -258,13 +258,29 @@ class AccountTabView extends StatelessWidget {
                           ),
                           _divider(),
                           _buildMenuRow(
-                            icon: Icons.description_outlined,
-                            label: 'Terms of Use',
+                            icon: Icons.privacy_tip_outlined,
+                            label: 'Privacy Policy',
                             onTap: () {
                               Navigator.of(context).push(
                                 MaterialPageRoute<void>(
                                   builder: (_) => LegalInfoScreen(
                                     apiClient: sessionManager.apiClient,
+                                    initialSection: 'privacy',
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                          _divider(),
+                          _buildMenuRow(
+                            icon: Icons.description_outlined,
+                            label: 'Terms & Conditions',
+                            onTap: () {
+                              Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => LegalInfoScreen(
+                                    apiClient: sessionManager.apiClient,
+                                    initialSection: 'terms',
                                   ),
                                 ),
                               );

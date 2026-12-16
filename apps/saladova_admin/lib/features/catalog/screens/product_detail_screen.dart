@@ -3,8 +3,10 @@ import 'package:go_router/go_router.dart';
 import 'package:saladova_design_system/saladova_design_system.dart';
 import '../../../core/api/admin_api_exception.dart';
 import '../../../core/auth/admin_session_controller.dart';
+import '../../../core/design/admin_design_system.dart';
 import '../../../core/widgets/admin_state_widgets.dart';
 import '../catalog_helpers.dart';
+import '../widgets/catalog_category_dialog.dart';
 
 class ProductDetailScreen extends StatefulWidget {
   final AdminSessionController session;
@@ -73,13 +75,21 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
 
   Future<void> _toggleStatus() async {
     final p = _product;
-    if (p == null) return;
+    if (p == null || _isMutating) return;
     final nextActive = !(p['isActive'] == true);
     setState(() => _isMutating = true);
     try {
-      await widget.session.apiClient
+      final res = await widget.session.apiClient
           .updateAdminProductStatus(widget.productId, nextActive);
+      final updated = res['data'] as Map<String, dynamic>?;
       if (!mounted) return;
+      setState(() {
+        if (updated != null && updated.isNotEmpty) {
+          _product = updated;
+        } else {
+          _product = {...p, 'isActive': nextActive};
+        }
+      });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -87,7 +97,6 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
           ),
         ),
       );
-      await _load();
     } on AdminApiException catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -287,14 +296,39 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
         (p['pricingTiers'] as List<dynamic>? ?? []).cast<Map<String, dynamic>>();
     final orderCount = (p['_count']?['orderItems'] as num?)?.toInt() ?? 0;
     final recipeCount = (p['_count']?['recipes'] as num?)?.toInt() ?? 0;
+    final savedCount = (p['_count']?['savedProducts'] as num?)?.toInt() ?? 0;
+    final category =
+        (p['category'] as Map<String, dynamic>?) ?? const <String, dynamic>{};
+    final division = resolveDivisionFromCategory(category);
+    final divisionTitle = divisionDisplayTitle(division);
+    final categoryId = p['categoryId']?.toString() ?? '';
+    final backRoute = categoryId.isNotEmpty
+        ? '/catalog/products?division=$division&categoryId=$categoryId'
+        : '/catalog/products';
+    final imageUrl = resolveCatalogImageUrl(p['imageUrl']?.toString());
+    final categoryIcon = resolveCategoryIconData(category);
+    final basePrice = parseCatalogDouble(p['basePrice']);
+    final meta = (p['metadataJson'] as Map<String, dynamic>?) ?? {};
+    final allergens = (meta['allergens'] as List<dynamic>?)
+            ?.map((e) => e.toString())
+            .where((e) => e.isNotEmpty)
+            .toList() ??
+        const <String>[];
+    final dressing = meta['dressingPairing']?.toString().trim() ?? '';
+    final shortDesc = p['shortDescription']?.toString().trim() ?? '';
+    final fullDesc = p['description']?.toString().trim() ?? '';
+    final brand = p['brand']?.toString().trim() ?? '';
+    final portionLabel = p['portionLabel']?.toString().trim() ?? '';
+    final customTag = p['tag']?.toString().trim() ?? '';
 
     return SingleChildScrollView(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // Top Action Header
           Wrap(
-            spacing: AppSpacing.space3,
-            runSpacing: AppSpacing.space3,
+            spacing: 12,
+            runSpacing: 12,
             crossAxisAlignment: WrapCrossAlignment.center,
             alignment: WrapAlignment.spaceBetween,
             children: [
@@ -302,202 +336,707 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   OutlinedButton.icon(
-                    onPressed: () => context.go('/catalog/products'),
-                    icon: const Icon(Icons.arrow_back, size: 16),
-                    label: const Text('All Products'),
-                  ),
-                  const SizedBox(width: AppSpacing.space3),
-                  Text(
-                    p['name']?.toString() ?? '',
-                    style: const TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.darkCharcoal,
+                    onPressed: () => context.go(backRoute),
+                    icon: const Icon(Icons.arrow_back_rounded, size: 17),
+                    label: const Text('Back to Products'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AdminColors.textPrimary,
+                      side: const BorderSide(color: AdminColors.cardBorder),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 11,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
                     ),
                   ),
-                  const SizedBox(width: AppSpacing.space2),
-                  CatalogStatusBadge(isActive: isActive),
+                  const SizedBox(width: 10),
+                  AdminStatusBadge(
+                    label: divisionTitle,
+                    tone: division == kDivisionPantryStore
+                        ? AdminBadgeTone.warning
+                        : AdminBadgeTone.purple,
+                  ),
                 ],
               ),
               Wrap(
-                spacing: AppSpacing.space2,
+                spacing: 10,
+                runSpacing: 8,
                 children: [
                   OutlinedButton.icon(
+                    onPressed: _isMutating ? null : _toggleStatus,
+                    icon: Icon(
+                      isActive
+                          ? Icons.visibility_off_outlined
+                          : Icons.visibility_outlined,
+                      size: 17,
+                    ),
+                    label: Text(isActive ? 'Hide / Deactivate' : 'Activate'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: isActive
+                          ? AdminColors.warningText
+                          : AdminColors.successText,
+                      side: BorderSide(
+                        color: isActive
+                            ? AdminColors.warningText.withValues(alpha: 0.35)
+                            : AdminColors.successText.withValues(alpha: 0.35),
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 11,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: _isMutating
+                        ? null
+                        : () async {
+                            final deleted = await confirmAndDeleteAdminProduct(
+                              context: context,
+                              session: widget.session,
+                              product: p,
+                              onDeactivatedInstead: _load,
+                            );
+                            if (deleted && orderCount == 0 && context.mounted) {
+                              context.go(backRoute);
+                            }
+                          },
+                    icon: const Icon(Icons.delete_outline_rounded, size: 17),
+                    label: const Text('Delete'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AdminColors.errorText,
+                      side: BorderSide(
+                        color: AdminColors.errorText.withValues(alpha: 0.35),
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 11,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: _isMutating
+                        ? null
+                        : () => context.go(
+                              '/catalog/products/new?duplicateFrom=${widget.productId}',
+                            ),
+                    icon: const Icon(Icons.copy_all_outlined, size: 17),
+                    label: const Text('Duplicate'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xFF7652C8),
+                      side: BorderSide(
+                        color: const Color(0xFF7652C8).withValues(alpha: 0.35),
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 11,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                  ),
+                  ElevatedButton.icon(
                     onPressed: () =>
                         context.go('/catalog/products/${widget.productId}/edit'),
-                    icon: const Icon(Icons.edit_outlined, size: 16),
+                    icon: const Icon(Icons.edit_outlined, size: 17),
                     label: const Text('Edit Product'),
-                  ),
-                  OutlinedButton(
-                    onPressed: _isMutating ? null : _toggleStatus,
-                    child: Text(isActive ? 'Deactivate' : 'Activate'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF7652C8),
+                      foregroundColor: AppColors.pureWhite,
+                      elevation: 0,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 12,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
                   ),
                 ],
               ),
             ],
           ),
-          const SizedBox(height: AppSpacing.space4),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(AppSpacing.space5),
-            decoration: BoxDecoration(
-              color: AppColors.pureWhite,
-              borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-              border: Border.all(color: AppColors.borderSubtle),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Wrap(
-                  spacing: 24,
-                  runSpacing: 12,
+          const SizedBox(height: 18),
+
+          // Main Two-Column Hero Section
+          AdminSurfaceCard(
+            padding: const EdgeInsets.all(22),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final isWide = constraints.maxWidth >= 780;
+
+                final imageBox = Container(
+                  height: isWide ? 330 : 240,
+                  width: isWide ? 340 : double.infinity,
+                  clipBehavior: Clip.antiAlias,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF5F0FF),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: const Color(0xFFEAE7F2)),
+                  ),
+                  child: imageUrl.isNotEmpty
+                      ? Image.network(
+                          imageUrl,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) => _ProductHeroFallback(
+                            icon: categoryIcon,
+                            label: category['name']?.toString() ?? 'Product',
+                          ),
+                        )
+                      : _ProductHeroFallback(
+                          icon: categoryIcon,
+                          label: category['name']?.toString() ?? 'Product',
+                        ),
+                );
+
+                final detailsColumn = Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _SpecItem('SKU', p['sku']?.toString() ?? ''),
-                    _SpecItem(
-                      'Category',
-                      '${p['category']?['name'] ?? '-'} (${p['category']?['code'] ?? '-'})',
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF5F0FF),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: const Color(0xFFEAE7F2)),
+                          ),
+                          child: Text(
+                            p['sku']?.toString() ?? '',
+                            style: AppTypography.caption.copyWith(
+                              color: const Color(0xFF7652C8),
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 0.4,
+                            ),
+                          ),
+                        ),
+                        CatalogStatusBadge(isActive: isActive),
+                        if (customTag.isNotEmpty)
+                          AdminStatusBadge(
+                            label: customTag,
+                            tone: AdminBadgeTone.info,
+                          ),
+                      ],
                     ),
-                    _SpecItem(
-                      'Product Type',
-                      productTypeLabel(p['productType']?.toString()),
+                    const SizedBox(height: 12),
+                    Text(
+                      p['name']?.toString() ?? '',
+                      style: AppTypography.heading1.copyWith(
+                        fontSize: 24,
+                        fontWeight: FontWeight.w700,
+                        color: const Color(0xFF272139),
+                      ),
                     ),
-                    _SpecItem(
-                      'Measurement',
-                      measurementTypeLabel(p['measurementType']?.toString()),
-                    ),
-                    _SpecItem('Base Price', formatCatalogPrice(p['basePrice'])),
-                    _SpecItem(
-                      'Base Unit',
-                      '${formatCatalogNumber(p['baseQuantity'])} ${p['unitOfMeasure'] ?? 'UNIT'}',
-                    ),
-                    _SpecItem(
-                      'Min / Max / Step',
-                      '${formatCatalogNumber(p['minQuantity'])} / ${p['maxQuantity'] != null ? formatCatalogNumber(p['maxQuantity']) : '∞'} / ${formatCatalogNumber(p['quantityStep'])}',
-                    ),
-                    _SpecItem(
-                      'References',
-                      '$orderCount orders · $recipeCount recipes',
-                    ),
-                  ],
-                ),
-                if ((p['description']?.toString() ?? '').isNotEmpty) ...[
-                  const SizedBox(height: AppSpacing.space4),
-                  const Text(
-                    'Description',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.textMuted,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    p['description'].toString(),
-                    style: const TextStyle(
-                      fontSize: 13.5,
-                      color: AppColors.darkCharcoal,
-                    ),
-                  ),
-                ],
-                if ((p['imageUrl']?.toString() ?? '').isNotEmpty) ...[
-                  const SizedBox(height: AppSpacing.space3),
-                  Text(
-                    'Image reference: ${p['imageUrl']}',
-                    style: const TextStyle(
-                      fontSize: 12.5,
-                      color: AppColors.textMuted,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          const SizedBox(height: AppSpacing.space5),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Quantity-Based Pricing Tiers',
-                    style: TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.darkCharcoal,
-                    ),
-                  ),
-                  SizedBox(height: 2),
-                  Text(
-                    'Configure volume pricing breaks (minQty–maxQty). Overlapping ranges are rejected automatically.',
-                    style: TextStyle(fontSize: 12.5, color: AppColors.textMuted),
-                  ),
-                ],
-              ),
-              FilledButton.icon(
-                onPressed: _isMutating ? null : () => _openTierModal(),
-                icon: const Icon(Icons.add, size: 16),
-                label: const Text('Add Tier'),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.space3),
-          if (tiers.isEmpty)
-            const AdminEmptyState(
-              icon: Icons.sell_outlined,
-              title: 'No quantity tiers configured',
-              subtitle:
-                  'Orders use the product base price unless quantity-based pricing tiers are added.',
-            )
-          else
-            ...tiers.map((tier) {
-              final minQ = parseCatalogInt(tier['minQty']);
-              final maxQ = tier['maxQty'] != null
-                  ? '${parseCatalogInt(tier['maxQty'])}'
-                  : '∞';
-              return Container(
-                margin: const EdgeInsets.only(bottom: AppSpacing.space2),
-                padding: const EdgeInsets.all(AppSpacing.space3),
-                decoration: BoxDecoration(
-                  color: AppColors.pureWhite,
-                  borderRadius: BorderRadius.circular(AppSpacing.radiusMd),
-                  border: Border.all(color: AppColors.borderSubtle),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'Qty $minQ – $maxQ ${p['unitOfMeasure'] ?? 'UNIT'}',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.darkCharcoal,
+                    if (shortDesc.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        shortDesc,
+                        style: AppTypography.bodyBase.copyWith(
+                          color: AdminColors.textSecondary,
                         ),
                       ),
-                    ),
-                    Text(
-                      '${formatCatalogPrice(tier['unitPrice'])} / unit',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.darkCharcoal,
+                    ],
+                    const SizedBox(height: 16),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 12,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF8F7FC),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: const Color(0xFFEAE7F2)),
+                      ),
+                      child: Wrap(
+                        spacing: 24,
+                        runSpacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Base Price',
+                                style: AppTypography.caption.copyWith(
+                                  color: AdminColors.textMuted,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                formatCatalogPrice(p['basePrice']),
+                                style: AppTypography.heading1.copyWith(
+                                  fontSize: 22,
+                                  color: const Color(0xFF7652C8),
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ],
+                          ),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Base Unit',
+                                style: AppTypography.caption.copyWith(
+                                  color: AdminColors.textMuted,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                '${formatCatalogNumber(p['baseQuantity'])} ${p['unitOfMeasure'] ?? 'UNIT'}',
+                                style: AppTypography.bodyBase.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                  color: const Color(0xFF272139),
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (portionLabel.isNotEmpty)
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Serving / Portion',
+                                  style: AppTypography.caption.copyWith(
+                                    color: AdminColors.textMuted,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  portionLabel,
+                                  style: AppTypography.bodyBase.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                    color: const Color(0xFF272139),
+                                  ),
+                                ),
+                              ],
+                            ),
+                        ],
                       ),
                     ),
-                    const SizedBox(width: AppSpacing.space3),
-                    IconButton(
-                      tooltip: 'Edit Tier',
-                      onPressed:
-                          _isMutating ? null : () => _openTierModal(tier),
-                      icon: const Icon(Icons.edit_outlined, size: 18),
+                    const SizedBox(height: 16),
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 12,
+                      children: [
+                        _SpecItem(
+                          'Category',
+                          '${category['name'] ?? '-'} (${category['code'] ?? '-'})',
+                        ),
+                        _SpecItem(
+                          'Product Type',
+                          productTypeLabel(p['productType']?.toString()),
+                        ),
+                        _SpecItem(
+                          'Measurement',
+                          measurementTypeLabel(
+                            p['measurementType']?.toString(),
+                          ),
+                        ),
+                        if (brand.isNotEmpty) _SpecItem('Brand', brand),
+                      ],
                     ),
-                    IconButton(
-                      tooltip: 'Delete Tier',
-                      onPressed: _isMutating ? null : () => _deleteTier(tier),
-                      icon: const Icon(Icons.delete_outline, size: 18),
+                    const SizedBox(height: 14),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        AdminStatusBadge(
+                          label: p['isVeg'] != false ? 'Vegetarian' : 'Non-Veg',
+                          tone: p['isVeg'] != false
+                              ? AdminBadgeTone.success
+                              : AdminBadgeTone.warning,
+                        ),
+                        if (p['isHighProtein'] == true)
+                          const AdminStatusBadge(
+                            label: 'High Protein',
+                            tone: AdminBadgeTone.info,
+                          ),
+                        if (p['isSpicy'] == true)
+                          const AdminStatusBadge(
+                            label: 'Spicy',
+                            tone: AdminBadgeTone.warning,
+                          ),
+                        if (p['isFeatured'] == true)
+                          const AdminStatusBadge(
+                            label: 'Featured',
+                            tone: AdminBadgeTone.purple,
+                          ),
+                        if (p['isCustomizable'] != false)
+                          const AdminStatusBadge(
+                            label: 'Customizable',
+                            tone: AdminBadgeTone.neutral,
+                          ),
+                      ],
+                    ),
+                  ],
+                );
+
+                if (isWide) {
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      imageBox,
+                      const SizedBox(width: 24),
+                      Expanded(child: detailsColumn),
+                    ],
+                  );
+                }
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    imageBox,
+                    const SizedBox(height: 18),
+                    detailsColumn,
+                  ],
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 18),
+
+          // Description & Ordering Bounds
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final twoCols = constraints.maxWidth >= 780;
+              final descCard = AdminSurfaceCard(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Description & Product Notes',
+                      style: AppTypography.heading3.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: const Color(0xFF272139),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      fullDesc.isNotEmpty
+                          ? fullDesc
+                          : 'No detailed description provided yet.',
+                      style: AppTypography.bodyBase.copyWith(
+                        color: fullDesc.isNotEmpty
+                            ? AdminColors.textSecondary
+                            : AdminColors.textMuted,
+                        height: 1.5,
+                      ),
+                    ),
+                    if (allergens.isNotEmpty || dressing.isNotEmpty) ...[
+                      const SizedBox(height: 14),
+                      Wrap(
+                        spacing: 16,
+                        runSpacing: 8,
+                        children: [
+                          if (allergens.isNotEmpty)
+                            _SpecItem('Allergens', allergens.join(', ')),
+                          if (dressing.isNotEmpty)
+                            _SpecItem('Dressing Pairing', dressing),
+                        ],
+                      ),
+                    ],
+                    if ((p['imageUrl']?.toString() ?? '').isNotEmpty) ...[
+                      const SizedBox(height: 14),
+                      Text(
+                        'Image Path: ${p['imageUrl']}',
+                        style: AppTypography.caption.copyWith(
+                          color: AdminColors.textMuted,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              );
+
+              final boundsCard = AdminSurfaceCard(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Ordering Bounds & References',
+                      style: AppTypography.heading3.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: const Color(0xFF272139),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Wrap(
+                      spacing: 16,
+                      runSpacing: 12,
+                      children: [
+                        _SpecItem(
+                          'Minimum Quantity',
+                          '${formatCatalogNumber(p['minQuantity'])} ${p['unitOfMeasure'] ?? ''}',
+                        ),
+                        _SpecItem(
+                          'Maximum Quantity',
+                          p['maxQuantity'] != null
+                              ? '${formatCatalogNumber(p['maxQuantity'])} ${p['unitOfMeasure'] ?? ''}'
+                              : 'No limit',
+                        ),
+                        _SpecItem(
+                          'Quantity Step',
+                          '${formatCatalogNumber(p['quantityStep'])} ${p['unitOfMeasure'] ?? ''}',
+                        ),
+                        _SpecItem(
+                          'References',
+                          '$orderCount order item(s) · $recipeCount recipe(s) · $savedCount saved',
+                        ),
+                      ],
                     ),
                   ],
                 ),
               );
-            }),
+
+              if (twoCols) {
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(flex: 3, child: descCard),
+                    const SizedBox(width: 18),
+                    Expanded(flex: 2, child: boundsCard),
+                  ],
+                );
+              }
+              return Column(
+                children: [
+                  descCard,
+                  const SizedBox(height: 14),
+                  boundsCard,
+                ],
+              );
+            },
+          ),
+          const SizedBox(height: 18),
+
+          // Quantity-Based Pricing Tiers Section
+          AdminSurfaceCard(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 10,
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Quantity-Based Pricing Tiers',
+                          style: AppTypography.heading3.copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: const Color(0xFF272139),
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'Configure volume pricing breaks (minQty–maxQty). Overlapping ranges are rejected automatically.',
+                          style: AppTypography.bodySmall.copyWith(
+                            color: AdminColors.textMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                    ElevatedButton.icon(
+                      onPressed: _isMutating ? null : () => _openTierModal(),
+                      icon: const Icon(Icons.add_rounded, size: 17),
+                      label: const Text('Add Tier'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF7652C8),
+                        foregroundColor: AppColors.pureWhite,
+                        elevation: 0,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 10,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                if (tiers.isEmpty)
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 14,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF8F7FC),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: const Color(0xFFEAE7F2)),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.sell_outlined,
+                          size: 18,
+                          color: Color(0xFF7652C8),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            'No volume tiers configured — orders use the base price (${formatCatalogPrice(p['basePrice'])} per ${formatCatalogNumber(p['baseQuantity'])} ${p['unitOfMeasure'] ?? 'unit'}).',
+                            style: AppTypography.bodySmall.copyWith(
+                              color: AdminColors.textSecondary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                else
+                  Column(
+                    children: tiers.map((tier) {
+                      final minQ = parseCatalogInt(tier['minQty']);
+                      final maxQ = tier['maxQty'] != null
+                          ? '${parseCatalogInt(tier['maxQty'])}'
+                          : '∞';
+                      final unitPrice = parseCatalogDouble(tier['unitPrice']);
+                      final savingsPct = basePrice > 0 && unitPrice < basePrice
+                          ? (((basePrice - unitPrice) / basePrice) * 100).round()
+                          : 0;
+                      return Container(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF8F7FC),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: const Color(0xFFEAE7F2)),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Wrap(
+                                spacing: 10,
+                                runSpacing: 6,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  Text(
+                                    'Qty $minQ – $maxQ ${p['unitOfMeasure'] ?? 'UNIT'}',
+                                    style: AppTypography.bodyBase.copyWith(
+                                      fontWeight: FontWeight.w600,
+                                      color: const Color(0xFF272139),
+                                    ),
+                                  ),
+                                  if (savingsPct > 0)
+                                    AdminStatusBadge(
+                                      label: 'Save $savingsPct%',
+                                      tone: AdminBadgeTone.success,
+                                    ),
+                                ],
+                              ),
+                            ),
+                            Text(
+                              '${formatCatalogPrice(tier['unitPrice'])} / unit',
+                              style: AppTypography.bodyBase.copyWith(
+                                fontWeight: FontWeight.w700,
+                                color: const Color(0xFF7652C8),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            IconButton(
+                              tooltip: 'Edit Tier',
+                              onPressed: _isMutating
+                                  ? null
+                                  : () => _openTierModal(tier),
+                              icon: const Icon(Icons.edit_outlined, size: 18),
+                            ),
+                            IconButton(
+                              tooltip: 'Delete Tier',
+                              onPressed:
+                                  _isMutating ? null : () => _deleteTier(tier),
+                              icon: const Icon(
+                                Icons.delete_outline_rounded,
+                                size: 18,
+                                color: AdminColors.errorText,
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    }).toList(),
+                  ),
+              ],
+            ),
+          ),
         ],
+      ),
+    );
+  }
+}
+
+class _ProductHeroFallback extends StatelessWidget {
+  final IconData icon;
+  final String label;
+
+  const _ProductHeroFallback({
+    required this.icon,
+    required this.label,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      color: const Color(0xFFF5F0FF),
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 72,
+              height: 72,
+              decoration: BoxDecoration(
+                color: AppColors.pureWhite,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: const Color(0xFFEAE7F2)),
+                boxShadow: AdminShadows.card,
+              ),
+              child: Icon(
+                icon,
+                size: 34,
+                color: const Color(0xFF7652C8),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              label,
+              style: AppTypography.bodySmall.copyWith(
+                color: AdminColors.textMuted,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

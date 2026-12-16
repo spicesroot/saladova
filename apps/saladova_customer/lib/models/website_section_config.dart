@@ -5,12 +5,14 @@ enum WebsiteFavoriteDestination {
   freshFoodSalads,
   freshFoodBeverages,
   freshFoodSandwiches,
+  freshFoodCategory,
   buildYourOwnSalad,
 }
 
 /// Future Admin CMS-ready category item model for Website Favorites.
 class WebsiteFavoriteCategoryItemConfig {
   final String id;
+  final String? categoryId;
   final String code;
   final String title;
   final String imagePath;
@@ -20,6 +22,7 @@ class WebsiteFavoriteCategoryItemConfig {
 
   const WebsiteFavoriteCategoryItemConfig({
     required this.id,
+    this.categoryId,
     required this.code,
     required this.title,
     required this.imagePath,
@@ -29,13 +32,15 @@ class WebsiteFavoriteCategoryItemConfig {
   });
 
   factory WebsiteFavoriteCategoryItemConfig.fromJson(Map<String, dynamic> json) {
-    final destRaw = (json['destination'] ?? 'freshFoodSalads').toString();
+    final destRaw = (json['destination'] ?? 'freshFoodCategory').toString();
     final destination = WebsiteFavoriteDestination.values.firstWhere(
       (e) => e.name == destRaw,
-      orElse: () => WebsiteFavoriteDestination.freshFoodSalads,
+      orElse: () => WebsiteFavoriteDestination.freshFoodCategory,
     );
+    final rawCatId = json['categoryId']?.toString().trim();
     return WebsiteFavoriteCategoryItemConfig(
       id: (json['id'] ?? '').toString(),
+      categoryId: (rawCatId != null && rawCatId.isNotEmpty) ? rawCatId : null,
       code: (json['code'] ?? 'SALADS').toString(),
       title: (json['title'] ?? '').toString(),
       imagePath: (json['imagePath'] ?? '').toString(),
@@ -753,6 +758,9 @@ class WebsiteFooterContactConfig {
   final String socialHeading;
   final bool showSocialLinks;
   final List<WebsiteFooterSocialLinkConfig> socialLinks;
+  final bool showAppDownloadBadges;
+  final String? googlePlayUrl;
+  final String? appStoreUrl;
   final bool isVisible;
 
   /// Default Admin-configurable social media channels (profile URLs left blank
@@ -809,6 +817,9 @@ class WebsiteFooterContactConfig {
     this.socialHeading = 'Follow Us',
     this.showSocialLinks = true,
     this.socialLinks = defaultSocialLinks,
+    this.showAppDownloadBadges = true,
+    this.googlePlayUrl,
+    this.appStoreUrl,
     this.isVisible = true,
   });
 
@@ -831,6 +842,9 @@ class WebsiteFooterContactConfig {
       socialHeading: (json['socialHeading'] ?? 'Follow Us').toString(),
       showSocialLinks: json['showSocialLinks'] != false,
       socialLinks: parsedSocial.isEmpty ? defaultSocialLinks : parsedSocial,
+      showAppDownloadBadges: json['showAppDownloadBadges'] != false,
+      googlePlayUrl: json['googlePlayUrl']?.toString(),
+      appStoreUrl: json['appStoreUrl']?.toString(),
       isVisible: json['isVisible'] != false,
     );
   }
@@ -848,6 +862,9 @@ class WebsiteFooterContactConfig {
         'socialHeading': socialHeading,
         'showSocialLinks': showSocialLinks,
         'socialLinks': socialLinks.map((e) => e.toJson()).toList(),
+        'showAppDownloadBadges': showAppDownloadBadges,
+        'googlePlayUrl': googlePlayUrl,
+        'appStoreUrl': appStoreUrl,
         'isVisible': isVisible,
       };
 }
@@ -905,10 +922,10 @@ class WebsiteFooterBottomStripConfig {
     this.customCopyrightText,
     this.showTermsLink = true,
     this.termsLabel = 'Terms & Conditions',
-    this.termsRoute = '/terms',
+    this.termsRoute = '/terms-of-use',
     this.showPrivacyLink = true,
     this.privacyLabel = 'Privacy Policy',
-    this.privacyRoute = '/privacy',
+    this.privacyRoute = '/privacy-policy',
     this.showPaymentMethods = true,
     this.paymentMethods = const [
       WebsiteFooterPaymentMethodConfig(
@@ -1145,14 +1162,14 @@ class WebsiteFooterConfig {
           ),
           WebsiteFooterLinkConfig(
             id: 'sup-terms',
-            label: 'Terms and Conditions',
-            route: '/terms',
+            label: 'Terms & Conditions',
+            route: '/terms-of-use',
             displayOrder: 4,
           ),
           WebsiteFooterLinkConfig(
             id: 'sup-privacy',
             label: 'Privacy Policy',
-            route: '/privacy',
+            route: '/privacy-policy',
             displayOrder: 5,
           ),
         ],

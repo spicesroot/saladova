@@ -5,12 +5,10 @@ import '../core/auth/admin_session_controller.dart';
 import '../core/widgets/admin_state_widgets.dart';
 import '../features/access/screens/rbac_audit_screen.dart';
 import '../features/auth/screens/admin_login_screen.dart';
-import '../features/byos/screens/byos_categories_screen.dart';
-import '../features/byos/screens/byos_ingredients_screen.dart';
 import '../features/byos/screens/byos_overview_screen.dart';
 import '../features/byos/screens/byos_settings_screen.dart';
-import '../features/catalog/screens/categories_screen.dart';
 import '../features/catalog/screens/customization_addons_screen.dart';
+import '../features/catalog/screens/ingredient_library_screen.dart';
 import '../features/catalog/screens/pricing_screen.dart';
 import '../features/catalog/screens/product_detail_screen.dart';
 import '../features/catalog/screens/product_form_screen.dart';
@@ -33,23 +31,46 @@ GoRouter buildAdminRouter({
     initialLocation: AdminNavSection.dashboard.routePath,
     refreshListenable: session,
     redirect: (context, state) {
+      final path = state.uri.path;
+      final isLoginRoute = path == '/login';
+
       if (session.isBootstrapping) {
         return null;
       }
 
-      final path = state.uri.path;
-      final isLoginRoute = path == '/login';
-
       if (!session.isAuthenticated) {
-        return isLoginRoute ? null : '/login';
+        if (isLoginRoute) return null;
+        final target = state.uri.toString();
+        if (target.isEmpty || target == '/' || target.startsWith('/login')) {
+          return '/login';
+        }
+        return '/login?redirect=${Uri.encodeQueryComponent(target)}';
       }
 
       if (isLoginRoute || path == '/') {
+        final redirectTarget = state.uri.queryParameters['redirect'];
+        if (redirectTarget != null &&
+            redirectTarget.startsWith('/') &&
+            !redirectTarget.startsWith('/login') &&
+            redirectTarget != '/') {
+          return redirectTarget;
+        }
         return AdminNavSection.dashboard.routePath;
       }
 
       final role = session.currentRole ?? AdminRoleType.staff;
-      final normalizedPath = path.startsWith('/catalog/products/')
+      if (path == '/catalog/categories') {
+        if (!AdminNavSection.products.isAllowedFor(role)) {
+          return AdminNavSection.dashboard.routePath;
+        }
+        final div = state.uri.queryParameters['division'];
+        final divQuery = (div == 'FRESH_FOOD' || div == 'NATURAL_PRODUCTS')
+            ? div!
+            : 'FRESH_FOOD';
+        return '/catalog/products?division=$divQuery';
+      }
+      final normalizedPath = path.startsWith('/catalog/products/') ||
+              path.startsWith('/catalog/categories/')
           ? AdminNavSection.products.routePath
           : path.startsWith('/catalog/byos/')
               ? AdminNavSection.byos.routePath
@@ -92,7 +113,11 @@ GoRouter buildAdminRouter({
               return AdminShell(
                 session: session,
                 currentPath: state.uri.path,
-                onRefreshPressed: () => refreshTrigger.value++,
+                currentLocation: state.uri.toString(),
+                onRefreshPressed: () {
+                  session.apiClient.invalidateCache();
+                  refreshTrigger.value++;
+                },
                 child: child,
               );
             },
@@ -101,235 +126,331 @@ GoRouter buildAdminRouter({
         routes: [
           GoRoute(
             path: AdminNavSection.dashboard.routePath,
-            builder: (_, __) => ValueListenableBuilder<int>(
-              valueListenable: refreshTrigger,
-              builder: (_, token, __) => DashboardScreen(
-                session: session,
-                refreshToken: token,
+            pageBuilder: (_, state) => NoTransitionPage(
+              key: state.pageKey,
+              child: ValueListenableBuilder<int>(
+                valueListenable: refreshTrigger,
+                builder: (_, token, __) => DashboardScreen(
+                  session: session,
+                  refreshToken: token,
+                ),
               ),
             ),
           ),
           GoRoute(
             path: AdminNavSection.products.routePath,
-            builder: (_, __) => ValueListenableBuilder<int>(
-              valueListenable: refreshTrigger,
-              builder: (_, token, __) => ProductsListScreen(
-                session: session,
-                refreshToken: token,
+            pageBuilder: (_, state) => NoTransitionPage(
+              key: state.pageKey,
+              child: ValueListenableBuilder<int>(
+                valueListenable: refreshTrigger,
+                builder: (_, token, __) => ProductsListScreen(
+                  session: session,
+                  refreshToken: token,
+                  initialDivision: state.uri.queryParameters['division'],
+                  initialCategoryId: state.uri.queryParameters['categoryId'],
+                  initialView: state.uri.queryParameters['view'],
+                  initialCatSearch: state.uri.queryParameters['catSearch'],
+                  initialCatActive: state.uri.queryParameters['catActive'],
+                  initialSearch: state.uri.queryParameters['search'],
+                  initialProductType: state.uri.queryParameters['productType'],
+                  initialIsActive: state.uri.queryParameters['isActive'],
+                  initialSortBy: state.uri.queryParameters['sortBy'],
+                  initialSortDir: state.uri.queryParameters['sortDir'],
+                  initialPage:
+                      int.tryParse(state.uri.queryParameters['page'] ?? ''),
+                ),
               ),
             ),
           ),
           GoRoute(
             path: '/catalog/products/new',
-            builder: (_, __) => ProductFormScreen(
-              session: session,
+            pageBuilder: (_, state) => NoTransitionPage(
+              key: state.pageKey,
+              child: ProductFormScreen(
+                session: session,
+                initialCategoryId: state.uri.queryParameters['categoryId'],
+                initialProductType: state.uri.queryParameters['productType'],
+                duplicateFromId: state.uri.queryParameters['duplicateFrom'],
+              ),
             ),
           ),
           GoRoute(
             path: '/catalog/products/:id/edit',
-            builder: (_, state) => ProductFormScreen(
-              session: session,
-              productId: state.pathParameters['id'],
+            pageBuilder: (_, state) => NoTransitionPage(
+              key: state.pageKey,
+              child: ProductFormScreen(
+                session: session,
+                productId: state.pathParameters['id'],
+              ),
             ),
           ),
           GoRoute(
             path: '/catalog/products/:id',
-            builder: (_, state) => ValueListenableBuilder<int>(
-              valueListenable: refreshTrigger,
-              builder: (_, token, __) => ProductDetailScreen(
-                session: session,
-                productId: state.pathParameters['id']!,
-                refreshToken: token,
+            pageBuilder: (_, state) => NoTransitionPage(
+              key: state.pageKey,
+              child: ValueListenableBuilder<int>(
+                valueListenable: refreshTrigger,
+                builder: (_, token, __) => ProductDetailScreen(
+                  session: session,
+                  productId: state.pathParameters['id']!,
+                  refreshToken: token,
+                ),
               ),
             ),
           ),
           GoRoute(
-            path: AdminNavSection.categories.routePath,
-            builder: (_, __) => ValueListenableBuilder<int>(
-              valueListenable: refreshTrigger,
-              builder: (_, token, __) => CategoriesScreen(
-                session: session,
-                refreshToken: token,
-              ),
-            ),
+            path: '/catalog/categories',
+            redirect: (_, state) {
+              final div = state.uri.queryParameters['division'];
+              final divQuery =
+                  (div == 'FRESH_FOOD' || div == 'NATURAL_PRODUCTS')
+                      ? div!
+                      : 'FRESH_FOOD';
+              return '/catalog/products?division=$divQuery';
+            },
           ),
           GoRoute(
             path: AdminNavSection.pricing.routePath,
-            builder: (_, __) => ValueListenableBuilder<int>(
-              valueListenable: refreshTrigger,
-              builder: (_, token, __) => PricingScreen(
-                session: session,
-                refreshToken: token,
+            pageBuilder: (_, state) => NoTransitionPage(
+              key: state.pageKey,
+              child: ValueListenableBuilder<int>(
+                valueListenable: refreshTrigger,
+                builder: (_, token, __) => PricingScreen(
+                  session: session,
+                  refreshToken: token,
+                ),
               ),
             ),
           ),
           GoRoute(
             path: AdminNavSection.addons.routePath,
-            builder: (_, __) => ValueListenableBuilder<int>(
-              valueListenable: refreshTrigger,
-              builder: (_, token, __) => CustomizationAddOnsScreen(
-                session: session,
-                refreshToken: token,
+            pageBuilder: (_, state) => NoTransitionPage(
+              key: state.pageKey,
+              child: ValueListenableBuilder<int>(
+                valueListenable: refreshTrigger,
+                builder: (_, token, __) => CustomizationAddOnsScreen(
+                  session: session,
+                  refreshToken: token,
+                ),
+              ),
+            ),
+          ),
+          GoRoute(
+            path: AdminNavSection.ingredientLibrary.routePath,
+            pageBuilder: (_, state) => NoTransitionPage(
+              key: state.pageKey,
+              child: ValueListenableBuilder<int>(
+                valueListenable: refreshTrigger,
+                builder: (_, token, __) => IngredientLibraryScreen(
+                  session: session,
+                  refreshToken: token,
+                ),
+              ),
+            ),
+          ),
+          GoRoute(
+            path: '/catalog/categories/:categoryId/addons',
+            pageBuilder: (_, state) => NoTransitionPage(
+              key: state.pageKey,
+              child: ValueListenableBuilder<int>(
+                valueListenable: refreshTrigger,
+                builder: (_, token, __) => CustomizationAddOnsScreen(
+                  session: session,
+                  refreshToken: token,
+                  categoryId: state.pathParameters['categoryId'],
+                  categoryName: state.uri.queryParameters['categoryName'],
+                  division: state.uri.queryParameters['division'],
+                ),
               ),
             ),
           ),
           GoRoute(
             path: AdminNavSection.websiteSections.routePath,
-            builder: (_, __) => ValueListenableBuilder<int>(
-              valueListenable: refreshTrigger,
-              builder: (_, token, __) => WebsiteSectionsScreen(
-                session: session,
-                refreshToken: token,
+            pageBuilder: (_, state) => NoTransitionPage(
+              key: state.pageKey,
+              child: ValueListenableBuilder<int>(
+                valueListenable: refreshTrigger,
+                builder: (_, token, __) => WebsiteSectionsScreen(
+                  session: session,
+                  refreshToken: token,
+                ),
               ),
             ),
           ),
           GoRoute(
             path: AdminNavSection.byos.routePath,
-            builder: (_, __) => ValueListenableBuilder<int>(
-              valueListenable: refreshTrigger,
-              builder: (_, token, __) => ByosOverviewScreen(
-                session: session,
-                refreshToken: token,
+            pageBuilder: (_, state) => NoTransitionPage(
+              key: state.pageKey,
+              child: ValueListenableBuilder<int>(
+                valueListenable: refreshTrigger,
+                builder: (_, token, __) => ByosOverviewScreen(
+                  session: session,
+                  refreshToken: token,
+                ),
               ),
             ),
           ),
           GoRoute(
             path: '/catalog/byos/categories',
-            builder: (_, __) => ValueListenableBuilder<int>(
-              valueListenable: refreshTrigger,
-              builder: (_, token, __) => ByosCategoriesScreen(
-                session: session,
-                refreshToken: token,
-              ),
-            ),
+            redirect: (_, __) => '/catalog/ingredient-library',
           ),
           GoRoute(
             path: '/catalog/byos/ingredients',
-            builder: (_, __) => ValueListenableBuilder<int>(
-              valueListenable: refreshTrigger,
-              builder: (_, token, __) => ByosIngredientsScreen(
-                session: session,
-                refreshToken: token,
-              ),
-            ),
+            redirect: (_, __) => '/catalog/ingredient-library',
           ),
           GoRoute(
             path: '/catalog/byos/settings',
-            builder: (_, __) => ValueListenableBuilder<int>(
-              valueListenable: refreshTrigger,
-              builder: (_, token, __) => ByosSettingsScreen(
-                session: session,
-                refreshToken: token,
+            pageBuilder: (_, state) => NoTransitionPage(
+              key: state.pageKey,
+              child: ValueListenableBuilder<int>(
+                valueListenable: refreshTrigger,
+                builder: (_, token, __) => ByosSettingsScreen(
+                  session: session,
+                  refreshToken: token,
+                ),
               ),
             ),
           ),
           GoRoute(
             path: AdminNavSection.websiteMedia.routePath,
-            builder: (_, __) => ValueListenableBuilder<int>(
-              valueListenable: refreshTrigger,
-              builder: (_, token, __) => WebsiteMediaScreen(
-                session: session,
-                refreshToken: token,
+            pageBuilder: (_, state) => NoTransitionPage(
+              key: state.pageKey,
+              child: ValueListenableBuilder<int>(
+                valueListenable: refreshTrigger,
+                builder: (_, token, __) => WebsiteMediaScreen(
+                  session: session,
+                  refreshToken: token,
+                ),
               ),
             ),
           ),
           GoRoute(
             path: AdminNavSection.customers.routePath,
-            builder: (_, __) => ValueListenableBuilder<int>(
-              valueListenable: refreshTrigger,
-              builder: (_, token, __) => CustomersScreen(
-                session: session,
-                refreshToken: token,
+            pageBuilder: (_, state) => NoTransitionPage(
+              key: state.pageKey,
+              child: ValueListenableBuilder<int>(
+                valueListenable: refreshTrigger,
+                builder: (_, token, __) => CustomersScreen(
+                  session: session,
+                  refreshToken: token,
+                ),
               ),
             ),
           ),
           GoRoute(
             path: AdminNavSection.orders.routePath,
-            builder: (_, __) => ValueListenableBuilder<int>(
-              valueListenable: refreshTrigger,
-              builder: (_, token, __) => OrdersScreen(
-                session: session,
-                refreshToken: token,
+            pageBuilder: (_, state) => NoTransitionPage(
+              key: state.pageKey,
+              child: ValueListenableBuilder<int>(
+                valueListenable: refreshTrigger,
+                builder: (_, token, __) => OrdersScreen(
+                  session: session,
+                  refreshToken: token,
+                ),
               ),
             ),
           ),
           GoRoute(
             path: AdminNavSection.kitchen.routePath,
-            builder: (_, __) => ValueListenableBuilder<int>(
-              valueListenable: refreshTrigger,
-              builder: (_, token, __) => KitchenScreen(
-                session: session,
-                refreshToken: token,
+            pageBuilder: (_, state) => NoTransitionPage(
+              key: state.pageKey,
+              child: ValueListenableBuilder<int>(
+                valueListenable: refreshTrigger,
+                builder: (_, token, __) => KitchenScreen(
+                  session: session,
+                  refreshToken: token,
+                ),
               ),
             ),
           ),
           GoRoute(
             path: AdminNavSection.inventory.routePath,
-            builder: (_, __) => ValueListenableBuilder<int>(
-              valueListenable: refreshTrigger,
-              builder: (_, token, __) => InventoryScreen(
-                session: session,
-                refreshToken: token,
+            pageBuilder: (_, state) => NoTransitionPage(
+              key: state.pageKey,
+              child: ValueListenableBuilder<int>(
+                valueListenable: refreshTrigger,
+                builder: (_, token, __) => InventoryScreen(
+                  session: session,
+                  refreshToken: token,
+                ),
               ),
             ),
           ),
           GoRoute(
             path: AdminNavSection.suppliers.routePath,
-            builder: (_, __) => ValueListenableBuilder<int>(
-              valueListenable: refreshTrigger,
-              builder: (_, token, __) => SuppliersScreen(
-                session: session,
-                refreshToken: token,
+            pageBuilder: (_, state) => NoTransitionPage(
+              key: state.pageKey,
+              child: ValueListenableBuilder<int>(
+                valueListenable: refreshTrigger,
+                builder: (_, token, __) => SuppliersScreen(
+                  session: session,
+                  refreshToken: token,
+                ),
               ),
             ),
           ),
           GoRoute(
             path: AdminNavSection.delivery.routePath,
-            builder: (_, __) => ValueListenableBuilder<int>(
-              valueListenable: refreshTrigger,
-              builder: (_, token, __) => DeliveryScreen(
-                session: session,
-                refreshToken: token,
+            pageBuilder: (_, state) => NoTransitionPage(
+              key: state.pageKey,
+              child: ValueListenableBuilder<int>(
+                valueListenable: refreshTrigger,
+                builder: (_, token, __) => DeliveryScreen(
+                  session: session,
+                  refreshToken: token,
+                ),
               ),
             ),
           ),
           GoRoute(
             path: AdminNavSection.subscriptions.routePath,
-            builder: (_, __) => ValueListenableBuilder<int>(
-              valueListenable: refreshTrigger,
-              builder: (_, token, __) => SubscriptionsScreen(
-                session: session,
-                refreshToken: token,
+            pageBuilder: (_, state) => NoTransitionPage(
+              key: state.pageKey,
+              child: ValueListenableBuilder<int>(
+                valueListenable: refreshTrigger,
+                builder: (_, token, __) => SubscriptionsScreen(
+                  session: session,
+                  refreshToken: token,
+                ),
               ),
             ),
           ),
           GoRoute(
             path: AdminNavSection.reports.routePath,
-            builder: (_, __) => ValueListenableBuilder<int>(
-              valueListenable: refreshTrigger,
-              builder: (_, token, __) => ReportsScreen(
-                session: session,
-                refreshToken: token,
+            pageBuilder: (_, state) => NoTransitionPage(
+              key: state.pageKey,
+              child: ValueListenableBuilder<int>(
+                valueListenable: refreshTrigger,
+                builder: (_, token, __) => ReportsScreen(
+                  session: session,
+                  refreshToken: token,
+                ),
               ),
             ),
           ),
           GoRoute(
             path: AdminNavSection.notifications.routePath,
-            builder: (_, __) => ValueListenableBuilder<int>(
-              valueListenable: refreshTrigger,
-              builder: (_, token, __) => NotificationsScreen(
-                session: session,
-                refreshToken: token,
+            pageBuilder: (_, state) => NoTransitionPage(
+              key: state.pageKey,
+              child: ValueListenableBuilder<int>(
+                valueListenable: refreshTrigger,
+                builder: (_, token, __) => NotificationsScreen(
+                  session: session,
+                  refreshToken: token,
+                ),
               ),
             ),
           ),
           GoRoute(
             path: AdminNavSection.access.routePath,
-            builder: (_, __) => ValueListenableBuilder<int>(
-              valueListenable: refreshTrigger,
-              builder: (_, token, __) => RbacAuditScreen(
-                session: session,
-                refreshToken: token,
+            pageBuilder: (_, state) => NoTransitionPage(
+              key: state.pageKey,
+              child: ValueListenableBuilder<int>(
+                valueListenable: refreshTrigger,
+                builder: (_, token, __) => RbacAuditScreen(
+                  session: session,
+                  refreshToken: token,
+                ),
               ),
             ),
           ),

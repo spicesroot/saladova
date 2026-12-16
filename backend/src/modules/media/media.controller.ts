@@ -162,6 +162,94 @@ class UpdateWebsiteSectionsDto {
   naturalProducts?: Record<string, unknown>;
 }
 
+class PromotionalBannerDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  id?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  badgeLabel?: string;
+
+  @IsString()
+  @MaxLength(200)
+  headline!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(400)
+  description?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  offerPercentage?: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  couponCode?: string;
+
+  @IsString()
+  @MaxLength(1000)
+  backgroundImageUrl!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  androidButtonLabel?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  androidUrl?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  iosButtonLabel?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  iosUrl?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  isActive?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  startDate?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  endDate?: string | null;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  displayOrder?: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  placement?: string;
+}
+
+class UpdatePromotionalBannersDto {
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => PromotionalBannerDto)
+  banners!: PromotionalBannerDto[];
+}
+
 @Controller('api/v1/media')
 export class MediaController {
   constructor(private readonly mediaService: MediaService) {}
@@ -181,6 +269,12 @@ export class MediaController {
   @Get('website-sections')
   async getWebsiteSections() {
     const data = await this.mediaService.getWebsiteSections();
+    return { success: true, data };
+  }
+
+  @Get('promotional-banners')
+  async getPromotionalBanners() {
+    const data = await this.mediaService.getPromotionalBanners(false);
     return { success: true, data };
   }
 
@@ -297,6 +391,24 @@ export class AdminMediaController {
   ) {
     const data = await this.mediaService.updateWebsiteSections(
       dto,
+      req.adminUser.sub,
+    );
+    return { success: true, data };
+  }
+
+  @Get('promotional-banners')
+  async getPromotionalBanners() {
+    const data = await this.mediaService.getPromotionalBanners(true);
+    return { success: true, data };
+  }
+
+  @Put('promotional-banners')
+  async updatePromotionalBanners(
+    @Body() dto: UpdatePromotionalBannersDto,
+    @Req() req: any,
+  ) {
+    const data = await this.mediaService.updatePromotionalBanners(
+      (dto.banners ?? []) as unknown as Array<Record<string, unknown>>,
       req.adminUser.sub,
     );
     return { success: true, data };

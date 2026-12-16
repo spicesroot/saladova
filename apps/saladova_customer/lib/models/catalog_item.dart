@@ -1,3 +1,5 @@
+import 'package:saladova_core/saladova_core.dart';
+
 class CatalogCategory {
   final String id;
   final String code;
@@ -6,6 +8,7 @@ class CatalogCategory {
   final String? imageUrl;
   final int displayOrder;
   final int productCount;
+  final String division;
   final List<String> subcategories;
 
   const CatalogCategory({
@@ -16,11 +19,29 @@ class CatalogCategory {
     this.imageUrl,
     this.displayOrder = 0,
     this.productCount = 0,
+    this.division = 'FRESH_FOOD',
     this.subcategories = const [],
   });
 
   factory CatalogCategory.fromJson(Map<String, dynamic> json) {
     final code = json['code']?.toString() ?? '';
+    final upper = code.trim().toUpperCase();
+    final rawDiv = json['division']?.toString().trim().toUpperCase();
+    final division = (rawDiv == 'FRESH_FOOD' || rawDiv == 'NATURAL_PRODUCTS')
+        ? rawDiv!
+        : (const {
+            'VINEGAR',
+            'SPICES',
+            'SAUCE',
+            'OIL',
+            'DRESSINGS',
+            'SPICES_ROOTS',
+            'PANTRY',
+            'PANTRY_STORE',
+            'NATURAL_PRODUCTS',
+          }.contains(upper)
+            ? 'NATURAL_PRODUCTS'
+            : 'FRESH_FOOD');
     final defaultImg = code == 'SALADS'
         ? 'assets/images/products/salad_avocado_crunch.png'
         : code == 'BEVERAGES'
@@ -39,6 +60,7 @@ class CatalogCategory {
           : defaultImg,
       displayOrder: json['displayOrder'] is int ? json['displayOrder'] : 0,
       productCount: json['_count']?['products'] is int ? json['_count']['products'] : 0,
+      division: division,
       subcategories: (json['subcategories'] as List<dynamic>?)?.map((e) => e.toString()).toList() ??
           (code == 'VINEGAR' ? ['Coconut Vinegar', 'Fruit Vinegar', 'Wine Vinegar'] : []),
     );
@@ -46,14 +68,18 @@ class CatalogCategory {
 }
 
 class ProductIngredientItem {
+  final String id;
   final String name;
+  final String groupKey;
   final int grams;
   final int extraGrams; // Demonstrative additional portion (e.g. +30g)
   final double extraPrice; // Demonstrative additional price for UI demo (e.g. ₹35)
   final String? imagePath; // Asset image path
 
   const ProductIngredientItem({
+    this.id = '',
     required this.name,
+    this.groupKey = '',
     required this.grams,
     this.extraGrams = 30,
     this.extraPrice = 30.0,
@@ -69,7 +95,7 @@ class ProductIngredientItem {
     if (lower.contains('cucumber')) return 'assets/images/ingredients/ingredient_persian_cucumbers.webp';
     if (lower.contains('tomato')) return 'assets/images/ingredients/ingredient_cherry_tomatoes.webp';
     if (lower.contains('vinaigrette') || lower.contains('dressing')) return 'assets/images/ingredients/ingredient_coconut_vinaigrette.webp';
-    return 'assets/images/products/salad_avocado_zest_gourmet.png';
+    return '';
   }
 }
 
@@ -145,23 +171,63 @@ class NaturalPackSizeOption {
     this.isDefault = false,
   });
 
-  factory NaturalPackSizeOption.fromJson(Map<String, dynamic> json) {
+  factory NaturalPackSizeOption.fromJson(Map<String, dynamic> json, [int index = 0]) {
     final qty = double.tryParse(json['quantityValue']?.toString() ?? '0') ?? 0;
     final unit = json['unit']?.toString() ?? '';
     final isLargeUnit = unit.toLowerCase() == 'kg' || unit.toLowerCase() == 'l';
     final normalized = json['normalizedAmount'] is int
         ? json['normalizedAmount'] as int
         : (qty * (isLargeUnit ? 1000 : 1)).round();
+    final label = json['label']?.toString().trim() ?? '';
+    final price = double.tryParse(json['price']?.toString() ?? '0') ?? 0.0;
+    final rawId = json['id']?.toString().trim() ?? '';
+    final slugLabel = label
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
+        .replaceAll(RegExp(r'^-+|-+$'), '');
+    final fallbackId = slugLabel.isNotEmpty
+        ? '$slugLabel-$normalized-${price.round()}'
+        : 'pack-$index-$normalized-${price.round()}';
     return NaturalPackSizeOption(
-      id: json['id']?.toString() ?? '',
-      label: json['label']?.toString() ?? '',
+      id: rawId.isNotEmpty ? rawId : fallbackId,
+      label: label,
       quantityValue: qty,
       unit: unit,
       normalizedAmount: normalized,
-      price: double.tryParse(json['price']?.toString() ?? '0') ?? 0.0,
+      price: price,
       isAvailable: json['isAvailable'] is bool ? json['isAvailable'] as bool : true,
       isDefault: json['isDefault'] is bool ? json['isDefault'] as bool : false,
     );
+  }
+
+  /// Parses a list of pack size JSON maps while guaranteeing non-empty, unique IDs.
+  static List<NaturalPackSizeOption> parseList(List<dynamic> rawList) {
+    final seenIds = <String>{};
+    final result = <NaturalPackSizeOption>[];
+    final maps = rawList.whereType<Map<String, dynamic>>().toList();
+    for (var i = 0; i < maps.length; i++) {
+      final opt = NaturalPackSizeOption.fromJson(maps[i], i);
+      var uniqueId = opt.id;
+      if (uniqueId.isEmpty || seenIds.contains(uniqueId)) {
+        uniqueId = '${uniqueId.isEmpty ? "pack" : uniqueId}-$i';
+      }
+      seenIds.add(uniqueId);
+      result.add(
+        uniqueId == opt.id
+            ? opt
+            : NaturalPackSizeOption(
+                id: uniqueId,
+                label: opt.label,
+                quantityValue: opt.quantityValue,
+                unit: opt.unit,
+                normalizedAmount: opt.normalizedAmount,
+                price: opt.price,
+                isAvailable: opt.isAvailable,
+                isDefault: opt.isDefault,
+              ),
+      );
+    }
+    return result;
   }
 }
 
@@ -321,6 +387,8 @@ class CatalogProduct {
   final List<NaturalDetailSection> naturalSections;
   final List<NaturalPackSizeOption> packSizes;
   final List<String> assignedAddOnIds;
+  final String division;
+  final ProductConfiguration configuration;
 
   const CatalogProduct({
     required this.id,
@@ -353,9 +421,12 @@ class CatalogProduct {
     this.naturalSections = const [],
     this.packSizes = const [],
     this.assignedAddOnIds = const [],
+    this.division = 'FRESH_FOOD',
+    this.configuration = const ProductConfiguration(),
   });
 
   bool get isNaturalProduct =>
+      division == 'NATURAL_PRODUCTS' ||
       isSpicesRoots ||
       category == 'VINEGAR' ||
       category == 'OIL' ||
@@ -385,17 +456,18 @@ class CatalogProduct {
         RegExp(r'\b\d+\s*l\b').hasMatch(pLower);
   }
 
-  /// Returns the default pack size option for Natural Products, if available.
+  /// Returns the explicitly configured default pack size option (or the sole
+  /// available option when only 1 exists). Returns `null` when multiple options
+  /// exist without an explicit default so UI never guesses a default.
   NaturalPackSizeOption? get defaultPackSizeOption {
     final sizes = effectivePackSizes;
     if (sizes.isEmpty) return null;
-    return sizes.firstWhere(
-      (s) => s.isDefault && s.isAvailable,
-      orElse: () => sizes.firstWhere(
-        (s) => s.isAvailable,
-        orElse: () => sizes.first,
-      ),
-    );
+    final available = sizes.where((s) => s.isAvailable).toList();
+    if (available.isEmpty) return null;
+    final explicitDefaults = available.where((s) => s.isDefault).toList();
+    if (explicitDefaults.length == 1) return explicitDefaults.first;
+    if (available.length == 1) return available.first;
+    return null;
   }
 
   /// Formatted Pack Size / Quantity label (e.g. '250 ml', '500 ml', '1 L', '500 g', '1 kg').
@@ -597,13 +669,20 @@ class CatalogProduct {
 
   factory CatalogProduct.fromApiJson(Map<String, dynamic> json) {
     final catCode = json['category'] != null ? (json['category']['code'] ?? 'SALADS') : 'SALADS';
+    final rawCatDivision = json['category']?['division']?.toString().trim().toUpperCase();
+    final productType = json['productType']?.toString().trim().toUpperCase();
     final price = double.tryParse(json['basePrice']?.toString() ?? '0') ?? 0.0;
     final isSpicesRoots = catCode == 'SPICES_ROOTS' ||
         catCode == 'VINEGAR' ||
         catCode == 'SPICES' ||
         catCode == 'SAUCE' ||
         catCode == 'OIL' ||
+        productType == 'SPICES_ROOTS_PRODUCT' ||
+        rawCatDivision == 'NATURAL_PRODUCTS' ||
         (json['sku']?.toString().startsWith('SPICES') ?? false);
+    final resolvedDivision = (rawCatDivision == 'NATURAL_PRODUCTS' || isSpicesRoots)
+        ? 'NATURAL_PRODUCTS'
+        : 'FRESH_FOOD';
     final rawQtyNum = num.tryParse(json['baseQuantity']?.toString() ?? '');
     final rawUnitStr = (json['unitOfMeasure']?.toString() ?? '').trim();
     final isLiquidApi = catCode == 'VINEGAR' ||
@@ -619,14 +698,7 @@ class CatalogProduct {
             isLiquid: isLiquidApi,
           )
         : '${json['baseQuantity'] ?? ''}$rawUnitStr portion';
-    final defaultProductImg = (catCode == 'BEVERAGES')
-        ? 'assets/images/products/beverage_green_juice.png'
-        : (catCode == 'VINEGAR' || catCode == 'SPICES_ROOTS')
-            ? 'assets/images/spices_roots/spices_coconut_vinegar.png'
-            : 'assets/images/products/salad_avocado_zest_gourmet.png';
-    final img = (json['imageUrl'] != null && json['imageUrl'].toString().isNotEmpty && !json['imageUrl'].toString().contains('salad_avocado_crunch'))
-        ? json['imageUrl'].toString()
-        : defaultProductImg;
+    final img = json['imageUrl']?.toString().trim() ?? '';
     
     // Tag and macro defaults or lookups based on SKU
     String tag = 'FRESH HARVEST';
@@ -882,7 +954,9 @@ class CatalogProduct {
           if (name.isEmpty) continue;
           parsedBreakdown.add(
             ProductIngredientItem(
+              id: (raw['libraryId'] ?? raw['id'] ?? '').toString(),
               name: name,
+              groupKey: (raw['groupKey'] ?? '').toString().trim().toUpperCase(),
               grams: (raw['grams'] as num?)?.toInt() ?? 0,
               extraGrams: (raw['extraGrams'] as num?)?.toInt() ?? 0,
               extraPrice: (raw['extraPrice'] as num?)?.toDouble() ?? 0.0,
@@ -898,15 +972,10 @@ class CatalogProduct {
     }
 
     final metaPackSizes = meta['packSizes'];
-    final parsedPackSizes = (json['packSizes'] as List<dynamic>?)
-            ?.whereType<Map<String, dynamic>>()
-            .map(NaturalPackSizeOption.fromJson)
-            .toList() ??
-        (metaPackSizes is List
-            ? metaPackSizes
-                .whereType<Map<String, dynamic>>()
-                .map(NaturalPackSizeOption.fromJson)
-                .toList()
+    final parsedPackSizes = (json['packSizes'] is List)
+        ? NaturalPackSizeOption.parseList(json['packSizes'] as List<dynamic>)
+        : (metaPackSizes is List
+            ? NaturalPackSizeOption.parseList(metaPackSizes)
             : const <NaturalPackSizeOption>[]);
 
     final dbNaturalCategory = json['naturalCategory']?.toString().trim();
@@ -965,6 +1034,8 @@ class CatalogProduct {
       naturalSections: naturalSections,
       packSizes: parsedPackSizes,
       assignedAddOnIds: parsedAssignedAddOnIds,
+      division: resolvedDivision,
+      configuration: ProductConfiguration.fromMetadataJson(meta),
     );
   }
 }

@@ -148,11 +148,25 @@ export class DeliveryService {
   }
 
   async validateEligibility(dto: ValidateAddressDto) {
+    const config = await this.getDeliveryConfig();
     const kitchens = await this.prisma.kitchen.findMany({
       where: { isActive: true },
     });
 
     if (kitchens.length === 0) {
+      if (!config.deliveryRadiusEnabled) {
+        return {
+          isEligible: true,
+          deliveryRadiusEnabled: config.deliveryRadiusEnabled,
+          distanceKm: 0,
+          maxAllowedRadiusKm: config.deliveryRadiusKm,
+          deliveryChargeAmount: config.deliveryChargeAmount,
+          deliverableDivisions: config.deliverableDivisions,
+          kitchen: null,
+          message:
+            'Delivery available! (radius restriction disabled during testing).',
+        };
+      }
       return {
         isEligible: false,
         message: 'No operating kitchens currently active.',
@@ -176,7 +190,6 @@ export class DeliveryService {
       }
     }
 
-    const config = await this.getDeliveryConfig();
     const maxAllowedRadius = config.deliveryRadiusKm;
     const isEligible = !config.deliveryRadiusEnabled
       ? true

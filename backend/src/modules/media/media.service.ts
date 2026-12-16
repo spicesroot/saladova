@@ -45,6 +45,47 @@ const WEBSITE_FAVORITES_KEY = 'website_favorites_section';
 const WEBSITE_SUBSCRIPTION_BANNER_KEY = 'website_subscription_banner';
 const WEBSITE_HOT_PICKS_KEY = 'website_hot_picks_section';
 const WEBSITE_NATURAL_PRODUCTS_KEY = 'website_natural_products_section';
+const WEBSITE_PROMOTIONAL_BANNERS_KEY = 'website_promotional_banners';
+
+export interface PromotionalBannerItem {
+  id: string;
+  badgeLabel: string;
+  headline: string;
+  description: string;
+  offerPercentage: number;
+  couponCode: string;
+  backgroundImageUrl: string;
+  androidButtonLabel: string;
+  androidUrl: string;
+  iosButtonLabel: string;
+  iosUrl: string;
+  isActive: boolean;
+  startDate: string | null;
+  endDate: string | null;
+  displayOrder: number;
+  placement: string;
+}
+
+const DEFAULT_PROMOTIONAL_BANNERS: PromotionalBannerItem[] = [
+  {
+    id: 'promo-app-offer-1',
+    badgeLabel: 'APP EXCLUSIVE OFFER',
+    headline: 'Download Our App & Get 10% OFF!',
+    description: 'Fresh meals, healthy bowls and exclusive app deals.',
+    offerPercentage: 10,
+    couponCode: 'APP10',
+    backgroundImageUrl: 'assets/images/website/cta-offer.jpg',
+    androidButtonLabel: 'Download for Android',
+    androidUrl: '',
+    iosButtonLabel: 'Download for iOS',
+    iosUrl: '',
+    isActive: true,
+    startDate: null,
+    endDate: null,
+    displayOrder: 1,
+    placement: 'ABOVE_BOTTOM_BRANDING',
+  },
+];
 
 const DEFAULT_WEBSITE_FAVORITES = {
   eyebrow: 'CHOOSE YOUR',
@@ -440,7 +481,28 @@ export class MediaService {
       `${this.supabaseUrl}/storage/v1/bucket/${SALADOVA_MEDIA_BUCKET}`,
       { headers },
     );
-    if (checkRes.ok) return;
+    if (checkRes.ok) {
+      try {
+        const bucket = (await checkRes.json()) as { public?: boolean };
+        if (bucket && bucket.public !== true) {
+          await fetch(
+            `${this.supabaseUrl}/storage/v1/bucket/${SALADOVA_MEDIA_BUCKET}`,
+            {
+              method: 'PUT',
+              headers,
+              body: JSON.stringify({
+                id: SALADOVA_MEDIA_BUCKET,
+                name: SALADOVA_MEDIA_BUCKET,
+                public: true,
+              }),
+            },
+          );
+        }
+      } catch {
+        // Ignore non-JSON response; bucket exists.
+      }
+      return;
+    }
 
     if (checkRes.status !== 404 && checkRes.status !== 400) {
       const text = await checkRes.text();
@@ -945,6 +1007,149 @@ export class MediaService {
     return structuredClone(fallback);
   }
 
+  private resolveCategoryDivision(
+    code: string,
+    divisionMap: Record<string, string>,
+  ): 'FRESH_FOOD' | 'NATURAL_PRODUCTS' {
+    const upper = code.trim().toUpperCase();
+    const mapped = divisionMap[upper];
+    if (mapped === 'FRESH_FOOD' || mapped === 'NATURAL_PRODUCTS') {
+      return mapped;
+    }
+    const pantryCodes = new Set([
+      'VINEGAR',
+      'SPICES',
+      'SAUCE',
+      'OIL',
+      'DRESSINGS',
+      'SPICES_ROOTS',
+      'PANTRY',
+      'PANTRY_STORE',
+      'NATURAL_PRODUCTS',
+    ]);
+    return pantryCodes.has(upper) ? 'NATURAL_PRODUCTS' : 'FRESH_FOOD';
+  }
+
+  private destinationForCategoryCode(code: string): string {
+    const upper = code.trim().toUpperCase();
+    if (upper === 'SALADS') return 'freshFoodSalads';
+    if (upper === 'BEVERAGES') return 'freshFoodBeverages';
+    if (upper === 'SANDWICHES') return 'freshFoodSandwiches';
+    if (upper === 'BYOS' || upper === 'BUILD_YOUR_OWN_SALAD') {
+      return 'buildYourOwnSalad';
+    }
+    return 'freshFoodCategory';
+  }
+
+  private async reconcileFavoritesWithCategories(
+    rawFavorites: Record<string, unknown>,
+  ) {
+    const [allCategories, divSetting] = await Promise.all([
+      this.prisma.category.findMany({
+        orderBy: [{ displayOrder: 'asc' }, { name: 'asc' }],
+        select: {
+          id: true,
+          code: true,
+          name: true,
+          imageUrl: true,
+          isActive: true,
+          displayOrder: true,
+        },
+      }),
+      this.prisma.platformSetting.findUnique({
+        where: { key: 'catalog_category_divisions' },
+      }),
+    ]);
+
+    let divisionMap: Record<string, string> = {};
+    if (divSetting?.value) {
+      try {
+        divisionMap = JSON.parse(divSetting.value) as Record<string, string>;
+      } catch {
+        divisionMap = {};
+      }
+    }
+
+    const byId = new Map(allCategories.map((c) => [c.id, c]));
+    const byCode = new Map(
+      allCategories.map((c) => [c.code.trim().toUpperCase(), c]),
+    );
+
+    const rawCards = Array.isArray(rawFavorites.categories)
+      ? (rawFavorites.categories as Array<Record<string, unknown>>)
+      : [];
+
+    const reconciledCards: Array<Record<string, unknown>> = [];
+    const seenKeys = new Set<string>();
+
+    for (let idx = 0; idx < rawCards.length; idx++) {
+      const card = rawCards[idx];
+      const codeUpper = String(card.code ?? '').trim().toUpperCase();
+      const dest = String(card.destination ?? '').trim();
+      const isByos =
+        codeUpper === 'BYOS' ||
+        codeUpper === 'BUILD_YOUR_OWN_SALAD' ||
+        dest === 'buildYourOwnSalad';
+
+      if (isByos) {
+        if (seenKeys.has('BYOS')) continue;
+        seenKeys.add('BYOS');
+        reconciledCards.push({
+          id: String(card.id ?? 'web-fav-byos'),
+          code: 'BYOS',
+          title: String(card.title ?? 'Build Your Own Salad'),
+          imagePath: String(
+            card.imagePath ?? 'assets/images/categories/byos.jpg',
+          ),
+          destination: 'buildYourOwnSalad',
+          displayOrder: Number(card.displayOrder ?? idx + 1),
+          isVisible: card.isVisible !== false,
+        });
+        continue;
+      }
+
+      const catId = card.categoryId ? String(card.categoryId).trim() : '';
+      const liveCat =
+        (catId ? byId.get(catId) : undefined) ?? byCode.get(codeUpper);
+
+      // Deleted or inactive categories must never appear
+      if (!liveCat || !liveCat.isActive) {
+        continue;
+      }
+
+      const div = this.resolveCategoryDivision(liveCat.code, divisionMap);
+      if (div !== 'FRESH_FOOD') {
+        continue;
+      }
+
+      if (seenKeys.has(liveCat.id)) continue;
+      seenKeys.add(liveCat.id);
+
+      const storedImg = String(card.imagePath ?? '').trim();
+      const effectiveImg = storedImg || (liveCat.imageUrl ?? '').trim();
+
+      reconciledCards.push({
+        id: String(card.id ?? `web-fav-${liveCat.code.toLowerCase()}`),
+        categoryId: liveCat.id,
+        code: liveCat.code,
+        title: liveCat.name,
+        imagePath: effectiveImg,
+        destination: this.destinationForCategoryCode(liveCat.code),
+        displayOrder: Number(card.displayOrder ?? idx + 1),
+        isVisible: card.isVisible !== false,
+      });
+    }
+
+    reconciledCards.sort(
+      (a, b) => Number(a.displayOrder ?? 999) - Number(b.displayOrder ?? 999),
+    );
+
+    return {
+      ...rawFavorites,
+      categories: reconciledCards,
+    };
+  }
+
   async getWebsiteSections() {
     const keys = [
       WEBSITE_FAVORITES_KEY,
@@ -957,7 +1162,7 @@ export class MediaService {
     });
     const map = new Map(rows.map((r) => [r.key, r.value]));
 
-    const favorites = this.parseJsonSetting(
+    const rawFavorites = this.parseJsonSetting(
       map.get(WEBSITE_FAVORITES_KEY),
       DEFAULT_WEBSITE_FAVORITES,
     );
@@ -978,7 +1183,7 @@ export class MediaService {
     if (!map.has(WEBSITE_FAVORITES_KEY)) {
       missing.push([
         WEBSITE_FAVORITES_KEY,
-        favorites,
+        rawFavorites,
         'Website Choose Your Favorites section configuration',
       ]);
     }
@@ -1016,6 +1221,10 @@ export class MediaService {
       );
     }
 
+    const favorites = await this.reconcileFavoritesWithCategories(
+      rawFavorites as unknown as Record<string, unknown>,
+    );
+
     return { favorites, subscriptionBanner, hotPicks, naturalProducts };
   }
 
@@ -1030,11 +1239,60 @@ export class MediaService {
   ) {
     const current = await this.getWebsiteSections();
     const updates: Array<[string, unknown, string]> = [];
+    const categoryImageSyncs: Array<{ id: string; imageUrl: string }> = [];
 
     if (payload.favorites) {
+      const nextFav: Record<string, unknown> = {
+        ...current.favorites,
+        ...payload.favorites,
+      };
+      if (Array.isArray(payload.favorites.categories)) {
+        const allCats = await this.prisma.category.findMany({
+          select: { id: true, code: true },
+        });
+        const byId = new Map(allCats.map((c) => [c.id, c]));
+        const byCode = new Map(
+          allCats.map((c) => [c.code.trim().toUpperCase(), c]),
+        );
+
+        nextFav.categories = (
+          payload.favorites.categories as Array<Record<string, unknown>>
+        ).map((card, idx) => {
+          const codeUpper = String(card.code ?? '').trim().toUpperCase();
+          const dest = String(card.destination ?? '').trim();
+          const isByos =
+            codeUpper === 'BYOS' ||
+            codeUpper === 'BUILD_YOUR_OWN_SALAD' ||
+            dest === 'buildYourOwnSalad';
+          if (isByos) {
+            return {
+              ...card,
+              code: 'BYOS',
+              destination: 'buildYourOwnSalad',
+              displayOrder: Number(card.displayOrder ?? idx + 1),
+            };
+          }
+          const rawCatId = card.categoryId ? String(card.categoryId).trim() : '';
+          const liveCat =
+            (rawCatId ? byId.get(rawCatId) : undefined) ?? byCode.get(codeUpper);
+          const imgPath = String(card.imagePath ?? '').trim();
+          if (liveCat && imgPath) {
+            categoryImageSyncs.push({ id: liveCat.id, imageUrl: imgPath });
+          }
+          return {
+            ...card,
+            ...(liveCat ? { categoryId: liveCat.id, code: liveCat.code } : {}),
+            destination: this.destinationForCategoryCode(
+              liveCat?.code ?? codeUpper,
+            ),
+            displayOrder: Number(card.displayOrder ?? idx + 1),
+          };
+        });
+      }
+
       updates.push([
         WEBSITE_FAVORITES_KEY,
-        { ...current.favorites, ...payload.favorites },
+        nextFav,
         'Website Choose Your Favorites section configuration',
       ]);
     }
@@ -1068,6 +1326,12 @@ export class MediaService {
           create: { key, value: JSON.stringify(val), description },
         });
       }
+      for (const sync of categoryImageSyncs) {
+        await tx.category.update({
+          where: { id: sync.id },
+          data: { imageUrl: sync.imageUrl },
+        });
+      }
       await tx.auditLog.create({
         data: {
           adminUserId,
@@ -1082,5 +1346,100 @@ export class MediaService {
     });
 
     return this.getWebsiteSections();
+  }
+
+  private normalizePromotionalBanners(raw: unknown): PromotionalBannerItem[] {
+    if (!Array.isArray(raw)) {
+      return DEFAULT_PROMOTIONAL_BANNERS.map((b) => ({ ...b }));
+    }
+    const normalized: PromotionalBannerItem[] = [];
+    raw.forEach((item, idx) => {
+      if (!item || typeof item !== 'object') return;
+      const obj = item as Record<string, unknown>;
+      const headline = String(obj.headline ?? '').trim();
+      const backgroundImageUrl = String(obj.backgroundImageUrl ?? '').trim();
+      if (!headline || !backgroundImageUrl) return;
+      const offerNum = Number(obj.offerPercentage);
+      const orderNum = Number(obj.displayOrder);
+      const startRaw = obj.startDate ? String(obj.startDate).trim() : '';
+      const endRaw = obj.endDate ? String(obj.endDate).trim() : '';
+      normalized.push({
+        id: String(obj.id ?? '').trim() || `promo-banner-${idx + 1}`,
+        badgeLabel:
+          String(obj.badgeLabel ?? 'APP EXCLUSIVE OFFER').trim() ||
+          'APP EXCLUSIVE OFFER',
+        headline,
+        description: String(obj.description ?? '').trim(),
+        offerPercentage:
+          Number.isFinite(offerNum) && offerNum >= 0 ? Math.round(offerNum) : 0,
+        couponCode: String(obj.couponCode ?? '').trim().toUpperCase(),
+        backgroundImageUrl,
+        androidButtonLabel:
+          String(obj.androidButtonLabel ?? 'Download for Android').trim() ||
+          'Download for Android',
+        androidUrl: String(obj.androidUrl ?? '').trim(),
+        iosButtonLabel:
+          String(obj.iosButtonLabel ?? 'Download for iOS').trim() ||
+          'Download for iOS',
+        iosUrl: String(obj.iosUrl ?? '').trim(),
+        isActive: obj.isActive !== false,
+        startDate: startRaw.length > 0 ? startRaw : null,
+        endDate: endRaw.length > 0 ? endRaw : null,
+        displayOrder:
+          Number.isFinite(orderNum) && orderNum > 0
+            ? Math.round(orderNum)
+            : idx + 1,
+        placement:
+          String(obj.placement ?? 'ABOVE_BOTTOM_BRANDING').trim() ||
+          'ABOVE_BOTTOM_BRANDING',
+      });
+    });
+    return normalized.sort((a, b) => a.displayOrder - b.displayOrder);
+  }
+
+  async getPromotionalBanners(includeInactive = true) {
+    const row = await this.prisma.platformSetting.findUnique({
+      where: { key: WEBSITE_PROMOTIONAL_BANNERS_KEY },
+    });
+    const parsed = row?.value ? JSON.parse(row.value) : null;
+    const all = this.normalizePromotionalBanners(parsed);
+    if (includeInactive) return all;
+
+    const todayStr = new Date().toISOString().slice(0, 10);
+    return all.filter((b) => {
+      if (!b.isActive) return false;
+      if (b.startDate && todayStr < b.startDate.slice(0, 10)) return false;
+      if (b.endDate && todayStr > b.endDate.slice(0, 10)) return false;
+      return true;
+    });
+  }
+
+  async updatePromotionalBanners(
+    banners: Array<Record<string, unknown>>,
+    adminUserId: string,
+  ) {
+    const normalized = this.normalizePromotionalBanners(banners);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.platformSetting.upsert({
+        where: { key: WEBSITE_PROMOTIONAL_BANNERS_KEY },
+        update: { value: JSON.stringify(normalized) },
+        create: {
+          key: WEBSITE_PROMOTIONAL_BANNERS_KEY,
+          value: JSON.stringify(normalized),
+          description:
+            'Website promotional banners displayed above the bottom branding section',
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          adminUserId,
+          action: 'UPDATE_PROMOTIONAL_BANNERS',
+          resourceType: 'PlatformSetting',
+          resourceId: WEBSITE_PROMOTIONAL_BANNERS_KEY,
+          diffJson: { count: normalized.length } as Prisma.InputJsonValue,
+        },
+      });
+    });
+    return this.getPromotionalBanners(true);
   }
 }

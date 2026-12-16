@@ -142,14 +142,25 @@ class AdminSessionController extends ChangeNotifier {
     _sessionNotice = null;
     apiClient.setTokens(accessToken: access, refreshToken: refresh);
 
-    await _storage.write(key: _accessKey, value: access);
-    if (refresh != null && refresh.isNotEmpty) {
-      await _storage.write(key: _refreshKey, value: refresh);
+    try {
+      await Future.wait([
+        _storage
+            .write(key: _accessKey, value: access)
+            .timeout(const Duration(seconds: 2)),
+        if (refresh != null && refresh.isNotEmpty)
+          _storage
+              .write(key: _refreshKey, value: refresh)
+              .timeout(const Duration(seconds: 2)),
+        _storage
+            .write(
+              key: _userKey,
+              value: jsonEncode(_currentUser!.toJson()),
+            )
+            .timeout(const Duration(seconds: 2)),
+      ]);
+    } catch (_) {
+      // Proceed with in-memory session if web storage is slow/unavailable
     }
-    await _storage.write(
-      key: _userKey,
-      value: jsonEncode(_currentUser!.toJson()),
-    );
     notifyListeners();
   }
 

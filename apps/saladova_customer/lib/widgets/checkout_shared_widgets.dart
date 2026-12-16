@@ -325,7 +325,9 @@ class CheckoutBottomActionBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final safeBottom = MediaQuery.of(context).padding.bottom;
+    final viewBottom = MediaQuery.viewPaddingOf(context).bottom;
+    final padBottom = MediaQuery.paddingOf(context).bottom;
+    final safeBottom = viewBottom > padBottom ? viewBottom : padBottom;
     final bottomPad =
         isDesktop ? 16.0 : (safeBottom > 0 ? safeBottom + 10.0 : 14.0);
 

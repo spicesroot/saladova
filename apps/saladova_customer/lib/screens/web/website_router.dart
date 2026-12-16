@@ -43,45 +43,53 @@ class WebsiteRouter {
       // Categories
       case '/salads':
         return page(const WebsiteCategoryPage(
+          key: ValueKey('/salads'),
           categoryCode: 'SALADS',
           routeName: '/salads',
         ));
       case '/beverages':
         return page(const WebsiteCategoryPage(
+          key: ValueKey('/beverages'),
           categoryCode: 'BEVERAGES',
           routeName: '/beverages',
         ));
       case '/sandwiches':
         return page(const WebsiteCategoryPage(
+          key: ValueKey('/sandwiches'),
           categoryCode: 'SANDWICHES',
           routeName: '/sandwiches',
         ));
       case '/natural-products':
         return page(const WebsiteCategoryPage(
+          key: ValueKey('/natural-products'),
           categoryCode: 'NATURAL_ALL',
           routeName: '/natural-products',
         ));
       case '/natural-products/vinegar':
       case '/vinegar':
         return page(const WebsiteCategoryPage(
+          key: ValueKey('/natural-products/vinegar'),
           categoryCode: 'VINEGAR',
           routeName: '/natural-products/vinegar',
         ));
       case '/natural-products/spices':
       case '/spices':
         return page(const WebsiteCategoryPage(
+          key: ValueKey('/natural-products/spices'),
           categoryCode: 'SPICES',
           routeName: '/natural-products/spices',
         ));
       case '/natural-products/sauce':
       case '/sauce':
         return page(const WebsiteCategoryPage(
+          key: ValueKey('/natural-products/sauce'),
           categoryCode: 'SAUCE',
           routeName: '/natural-products/sauce',
         ));
       case '/natural-products/oil':
       case '/oil':
         return page(const WebsiteCategoryPage(
+          key: ValueKey('/natural-products/oil'),
           categoryCode: 'OIL',
           routeName: '/natural-products/oil',
         ));
@@ -118,6 +126,7 @@ class WebsiteRouter {
 
       // Legal & Info Pages
       case '/terms':
+      case '/terms-of-use':
       case '/terms-and-conditions':
         return page(const WebsiteLegalInfoPage(privacyFocused: false));
       case '/privacy':
@@ -126,6 +135,30 @@ class WebsiteRouter {
       case '/contact':
       case '/contact-us':
         return page(const WebsiteContactPage());
+    }
+
+    // Dynamic Natural Category: `/natural-products/:code`
+    if (path.startsWith('/natural-products/')) {
+      final code = path.substring('/natural-products/'.length);
+      if (code.isNotEmpty) {
+        return page(WebsiteCategoryPage(
+          key: ValueKey(path),
+          categoryCode: Uri.decodeComponent(code).toUpperCase(),
+          routeName: path,
+        ));
+      }
+    }
+
+    // Dynamic Fresh/Catalog Category: `/catalog/:code`
+    if (path.startsWith('/catalog/')) {
+      final code = path.substring('/catalog/'.length);
+      if (code.isNotEmpty) {
+        return page(WebsiteCategoryPage(
+          key: ValueKey(path),
+          categoryCode: Uri.decodeComponent(code).toUpperCase(),
+          routeName: path,
+        ));
+      }
     }
 
     // Dynamic Product Detail: `/products/:slug`

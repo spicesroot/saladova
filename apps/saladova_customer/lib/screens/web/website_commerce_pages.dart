@@ -272,7 +272,13 @@ class _WebsiteCheckoutPageState extends State<WebsiteCheckoutPage> {
                   'quantity': it.quantity,
                   'unitPrice': it.price,
                   if (it.isByos && it.byosSummary != null)
-                    'customConfiguration': it.byosSummary,
+                    'customConfiguration': it.byosSummary
+                  else if (!it.isByos &&
+                      it.subtitle != null &&
+                      it.subtitle!.trim().isNotEmpty)
+                    'customConfiguration': {
+                      'packSizeLabel': it.subtitle!.trim(),
+                    },
                 })
             .toList(),
       };
