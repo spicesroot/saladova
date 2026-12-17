@@ -55,8 +55,7 @@ void main() {
 
     // 1. At top: Bottom Navigation starts visible at Offset.zero and all labels exist
     expect(find.text('Explore'), findsOneWidget);
-    expect(find.text('Order'), findsOneWidget);
-    expect(find.text('Subscriptions'), findsOneWidget);
+    expect(find.text('Shop'), findsOneWidget);
     expect(find.text('Account'), findsOneWidget);
     expect(findCapsuleTranslation().translation, Offset.zero);
 
@@ -98,7 +97,7 @@ void main() {
     expect(findCapsuleTranslation().translation, Offset.zero);
 
     // 6. Fast fling downward -> hides cleanly
-    await tester.fling(bodyScrollViewFinder, const Offset(0, -600), 1800);
+    await tester.fling(bodyScrollViewFinder, const Offset(0, -240), 1200);
     await tester.pumpAndSettle();
     expect(findCapsuleTranslation().translation.dy, closeTo(hiddenDy, 0.01));
 

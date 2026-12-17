@@ -219,9 +219,9 @@ class _AdminImageUploadFieldState extends State<AdminImageUploadField> {
                             currentUrl.startsWith('/'))
                         ? Image.network(
                             currentUrl.startsWith('assets/')
-                                ? 'https://saladova-web.vercel.app/assets/$currentUrl'
+                                ? '${const String.fromEnvironment('CUSTOMER_WEB_ORIGIN', defaultValue: '')}/assets/$currentUrl'
                                 : currentUrl.startsWith('/')
-                                    ? 'https://saladova-api-saladovawork-3445.vercel.app$currentUrl'
+                                    ? '${const String.fromEnvironment('API_ORIGIN', defaultValue: '')}$currentUrl'
                                     : currentUrl,
                             fit: BoxFit.cover,
                             errorBuilder: (_, __, ___) => const Icon(

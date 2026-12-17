@@ -23,7 +23,7 @@ void main() {
     await tester.pumpWidget(const SaladovaAdminApp(skipSessionBootstrap: true));
     await tester.pumpAndSettle();
 
-    expect(find.text('SALADOVA'), findsOneWidget);
+    expect(find.text('COMMERCE ADMIN'), findsOneWidget);
     expect(find.text('Admin Sign In'), findsOneWidget);
     expect(find.text('Registered Admin Email'), findsOneWidget);
     expect(find.text('Password'), findsOneWidget);
@@ -38,22 +38,20 @@ void main() {
     expect(AdminNavSection.access.isAllowedFor(AdminRoleType.ownerAdmin), isTrue);
     expect(AdminNavSection.reports.isAllowedFor(AdminRoleType.ownerAdmin), isTrue);
     expect(
-      AdminNavSection.subscriptions.isAllowedFor(AdminRoleType.ownerAdmin),
+      AdminNavSection.shipping.isAllowedFor(AdminRoleType.ownerAdmin),
       isTrue,
     );
 
     expect(AdminNavSection.dashboard.isAllowedFor(AdminRoleType.staff), isTrue);
     expect(AdminNavSection.orders.isAllowedFor(AdminRoleType.staff), isTrue);
     expect(AdminNavSection.customers.isAllowedFor(AdminRoleType.staff), isTrue);
-    expect(AdminNavSection.kitchen.isAllowedFor(AdminRoleType.staff), isTrue);
     expect(AdminNavSection.inventory.isAllowedFor(AdminRoleType.staff), isTrue);
-    expect(AdminNavSection.delivery.isAllowedFor(AdminRoleType.staff), isTrue);
 
     expect(AdminNavSection.access.isAllowedFor(AdminRoleType.staff), isFalse);
     expect(AdminNavSection.reports.isAllowedFor(AdminRoleType.staff), isFalse);
     expect(
-      AdminNavSection.subscriptions.isAllowedFor(AdminRoleType.staff),
-      isFalse,
+      AdminNavSection.shipping.isAllowedFor(AdminRoleType.staff),
+      isTrue,
     );
     expect(AdminNavSection.suppliers.isAllowedFor(AdminRoleType.staff), isFalse);
     expect(
@@ -61,14 +59,12 @@ void main() {
       isFalse,
     );
     expect(AdminNavSection.products.isAllowedFor(AdminRoleType.ownerAdmin), isTrue);
-    expect(AdminNavSection.categories.isAllowedFor(AdminRoleType.ownerAdmin), isTrue);
+    expect(AdminNavSection.coupons.isAllowedFor(AdminRoleType.ownerAdmin), isTrue);
     expect(AdminNavSection.pricing.isAllowedFor(AdminRoleType.ownerAdmin), isTrue);
-    expect(AdminNavSection.byos.isAllowedFor(AdminRoleType.ownerAdmin), isTrue);
     expect(AdminNavSection.websiteMedia.isAllowedFor(AdminRoleType.ownerAdmin), isTrue);
     expect(AdminNavSection.products.isAllowedFor(AdminRoleType.staff), isFalse);
-    expect(AdminNavSection.categories.isAllowedFor(AdminRoleType.staff), isFalse);
+    expect(AdminNavSection.coupons.isAllowedFor(AdminRoleType.staff), isFalse);
     expect(AdminNavSection.pricing.isAllowedFor(AdminRoleType.staff), isFalse);
-    expect(AdminNavSection.byos.isAllowedFor(AdminRoleType.staff), isFalse);
     expect(AdminNavSection.websiteMedia.isAllowedFor(AdminRoleType.staff), isFalse);
   });
 
@@ -219,15 +215,14 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Real Backend Kitchen (K-01)'), findsOneWidget);
-    expect(find.text('23 / 150'), findsOneWidget);
+    expect(find.text('E-Commerce Storefront'), findsOneWidget);
     expect(find.text('14'), findsWidgets);
     expect(find.text('View Orders'), findsOneWidget);
 
     // Staff must NOT see Owner/Admin-only navigation links
     expect(find.text('Admin Users & Audit Logs'), findsNothing);
     expect(find.text('Reports & Analytics'), findsNothing);
-    expect(find.text('Subscription Engine'), findsNothing);
+    expect(find.text('Coupons & Promos'), findsNothing);
     expect(find.byType(DashboardScreen), findsOneWidget);
   });
 }

@@ -205,25 +205,22 @@ class WebsiteMediaScreen extends StatefulWidget {
 
 class _WebsiteMediaScreenState extends State<WebsiteMediaScreen> {
   static const List<Map<String, String>> _actionOptions = [
-    {'value': 'orderSalads', 'label': 'Order Salads (/salads)'},
-    {'value': 'orderBeverages', 'label': 'Order Beverages (/beverages)'},
     {
       'value': 'shopNaturalProducts',
-      'label': 'Shop Natural Products (Pantry Section)',
+      'label': 'Shop Natural Products (/products)',
     },
     {
-      'value': 'buildYourOwnSalad',
-      'label': 'Build Your Own Salad (/build-your-own-salad)',
+      'value': 'exploreCatalog',
+      'label': 'Explore Full Catalog',
     },
     {
-      'value': 'exploreSubscriptions',
-      'label': 'Explore Subscriptions (/subscriptions)',
+      'value': 'specialOffers',
+      'label': 'Special Offers & Promos',
     },
   ];
 
   final _heroCtrl = TextEditingController();
   final _subCtrl = TextEditingController();
-  final _byosCtrl = TextEditingController();
   final _storyCtrl = TextEditingController();
 
   final List<_HeroSlideDraft> _desktopSlides = [];
@@ -254,7 +251,6 @@ class _WebsiteMediaScreenState extends State<WebsiteMediaScreen> {
   void dispose() {
     _heroCtrl.dispose();
     _subCtrl.dispose();
-    _byosCtrl.dispose();
     _storyCtrl.dispose();
     for (final s in _desktopSlides) {
       s.dispose();
@@ -314,7 +310,6 @@ class _WebsiteMediaScreenState extends State<WebsiteMediaScreen> {
           ..addAll(promoList.map(_PromoBannerDraft.fromJson));
         _heroCtrl.text = banners['heroBannerUrl']?.toString() ?? '';
         _subCtrl.text = banners['subscriptionBannerUrl']?.toString() ?? '';
-        _byosCtrl.text = banners['byosBannerUrl']?.toString() ?? '';
         _storyCtrl.text = banners['homepageStoryImageUrl']?.toString() ?? '';
         _status = results[2] as Map<String, dynamic>;
         _isLoading = false;
@@ -457,7 +452,6 @@ class _WebsiteMediaScreenState extends State<WebsiteMediaScreen> {
       await widget.session.apiClient.updateWebsiteBanners({
         'heroBannerUrl': _heroCtrl.text.trim(),
         'subscriptionBannerUrl': _subCtrl.text.trim(),
-        'byosBannerUrl': _byosCtrl.text.trim(),
         'homepageStoryImageUrl': _storyCtrl.text.trim(),
       });
       if (!mounted) return;
@@ -905,14 +899,6 @@ class _WebsiteMediaScreenState extends State<WebsiteMediaScreen> {
               const SizedBox(height: AppSpacing.space3),
               AdminImageUploadField(
                 apiClient: widget.session.apiClient,
-                controller: _byosCtrl,
-                folder: 'website',
-                label: 'BYOS Studio Campaign Banner',
-                recommendedDimensions: 'Recommended: 1200×420 compressed WebP',
-              ),
-              const SizedBox(height: AppSpacing.space3),
-              AdminImageUploadField(
-                apiClient: widget.session.apiClient,
                 controller: _storyCtrl,
                 folder: 'website',
                 label: 'Homepage Story / Brand Feature Image',
@@ -1038,10 +1024,12 @@ class _WebsiteMediaScreenState extends State<WebsiteMediaScreen> {
       return trimmed;
     }
     if (trimmed.startsWith('assets/')) {
-      return 'https://saladova-web.vercel.app/assets/$trimmed';
+      const webOrigin = String.fromEnvironment('CUSTOMER_WEB_ORIGIN', defaultValue: '');
+      return '$webOrigin/assets/$trimmed';
     }
     if (trimmed.startsWith('/')) {
-      return 'https://saladova-api-saladovawork-3445.vercel.app$trimmed';
+      const apiOrigin = String.fromEnvironment('API_ORIGIN', defaultValue: '');
+      return '$apiOrigin$trimmed';
     }
     return trimmed;
   }

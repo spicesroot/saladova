@@ -56,15 +56,10 @@ export class ReportsService {
   async getSalesReports(query?: ReportQueryDto) {
     const { start, end, label } = this.getDateRange(query);
 
-    const [orders, subscriptions] = await Promise.all([
-      this.prisma.order.findMany({
-        where: { createdAt: { gte: start, lte: end } },
-        include: { items: true },
-      }),
-      this.prisma.subscription.findMany({
-        where: { createdAt: { gte: start, lte: end } },
-      }),
-    ]);
+    const orders = await this.prisma.order.findMany({
+      where: { createdAt: { gte: start, lte: end } },
+      include: { items: true },
+    });
 
     let collectedOrderGross = 0;
     let collectedOrderDiscount = 0;
@@ -105,19 +100,7 @@ export class ReportsService {
       }
     }
 
-    let subscriptionRevenue = 0;
-    let pendingSubscriptionRevenue = 0;
-    for (const sub of subscriptions) {
-      if (sub.paymentStatus === 'PAID') {
-        subscriptionRevenue += Number(sub.prepaidAmount);
-        bookedRevenue += Number(sub.prepaidAmount);
-      } else {
-        pendingSubscriptionRevenue += Number(sub.prepaidAmount);
-        bookedRevenue += Number(sub.prepaidAmount);
-      }
-    }
-
-    const totalCollectedRevenue = parseFloat((collectedOrderNet + subscriptionRevenue).toFixed(2));
+    const totalCollectedRevenue = parseFloat(collectedOrderNet.toFixed(2));
     const totalOrdersCount = orders.length;
     const aov = paidOrdersCount > 0
       ? parseFloat((collectedOrderNet / paidOrdersCount).toFixed(2))
@@ -132,10 +115,10 @@ export class ReportsService {
         totalRevenue: totalCollectedRevenue, // Strictly collected (PAID) revenue
         collectedRevenue: totalCollectedRevenue,
         bookedRevenue: parseFloat(bookedRevenue.toFixed(2)),
-        pendingRevenue: parseFloat((pendingRevenue + pendingSubscriptionRevenue).toFixed(2)),
+        pendingRevenue: parseFloat(pendingRevenue.toFixed(2)),
         cancelledRevenue: parseFloat(cancelledRevenue.toFixed(2)),
         standardOrdersRevenue: parseFloat(collectedOrderNet.toFixed(2)),
-        subscriptionRevenue: parseFloat(subscriptionRevenue.toFixed(2)),
+        subscriptionRevenue: 0,
         grossProductSales: parseFloat(collectedOrderGross.toFixed(2)),
         totalDiscounts: parseFloat(collectedOrderDiscount.toFixed(2)),
         totalDeliveryFees: parseFloat(collectedOrderDeliveryFees.toFixed(2)),
@@ -145,42 +128,6 @@ export class ReportsService {
         averageOrderValue: aov,
       },
       paymentStatusDistribution: paymentStatusMap,
-    };
-  }
-
-  async getSubscriptionReports(query?: ReportQueryDto) {
-    const { start, end, label } = this.getDateRange(query);
-
-    const [total, active, pendingPayment, paused, expired, newInRange, totalDeliveries] = await Promise.all([
-      this.prisma.subscription.count(),
-      this.prisma.subscription.count({ where: { status: 'ACTIVE' } }),
-      this.prisma.subscription.count({ where: { status: 'PENDING_PAYMENT' } }),
-      this.prisma.subscription.count({ where: { status: 'PAUSED' } }),
-      this.prisma.subscription.count({ where: { status: 'EXPIRED' } }),
-      this.prisma.subscription.count({ where: { createdAt: { gte: start, lte: end } } }),
-      this.prisma.subscriptionDelivery.count({
-        where: { deliveryDate: { gte: start, lte: end }, status: 'DELIVERED' },
-      }),
-    ]);
-
-    const activeSubs = await this.prisma.subscription.findMany({
-      where: { status: 'ACTIVE' },
-      select: { prepaidAmount: true },
-    });
-    const activeSubRevenue = activeSubs.reduce((acc, s) => acc + Number(s.prepaidAmount), 0);
-
-    return {
-      range: label,
-      metrics: {
-        totalSubscriptions: total,
-        activeSubscriptions: active,
-        pendingPaymentSubscriptions: pendingPayment,
-        pausedSubscriptions: paused,
-        expiredSubscriptions: expired,
-        newSubscriptionsInRange: newInRange,
-        mealsDeliveredInRange: totalDeliveries,
-        activeBookedRevenue: parseFloat(activeSubRevenue.toFixed(2)),
-      },
     };
   }
 
@@ -252,34 +199,6 @@ export class ReportsService {
     };
   }
 
-  async getKitchenReports(query?: ReportQueryDto) {
-    const { start, end, label } = this.getDateRange(query);
-
-    const [totalBatches, batches] = await Promise.all([
-      this.prisma.kitchenPreparationBatch.count({ where: { batchDate: { gte: start, lte: end } } }),
-      this.prisma.kitchenPreparationBatch.findMany({
-        where: { batchDate: { gte: start, lte: end } },
-        include: { deliverySlot: true },
-      }),
-    ]);
-
-    const slotPortions: Record<string, number> = {};
-    let totalPortionsPrepared = 0;
-
-    for (const b of batches) {
-      const sName = b.deliverySlot.name;
-      slotPortions[sName] = (slotPortions[sName] || 0) + b.totalPortions;
-      totalPortionsPrepared += b.totalPortions;
-    }
-
-    return {
-      range: label,
-      totalBatches,
-      totalPortionsPrepared,
-      portionsBySlot: slotPortions,
-    };
-  }
-
   async getCustomerReports(query?: ReportQueryDto) {
     const { start, end, label } = this.getDateRange(query);
 
@@ -310,7 +229,6 @@ export class ReportsService {
         `Total Delivery Fees,${report.summary.totalDeliveryFees}`,
         `Estimated GST,${report.summary.estimatedGst}`,
         `Standard Orders Revenue,${report.summary.standardOrdersRevenue}`,
-        `Subscription Revenue,${report.summary.subscriptionRevenue}`,
         `Total Combined Revenue,${report.summary.totalRevenue}`,
         `Total Orders Count,${report.summary.totalOrdersCount}`,
         `Average Order Value,${report.summary.averageOrderValue}`,

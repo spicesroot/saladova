@@ -11,7 +11,6 @@ import 'package:saladova_customer/screens/account/legal_info_screen.dart';
 import 'package:saladova_customer/screens/account/order_history_screen.dart';
 import 'package:saladova_customer/screens/account/saved_products_screen.dart';
 import 'package:saladova_customer/screens/entry/phone_login_screen.dart';
-import 'package:saladova_customer/screens/subscription/my_subscriptions_landing_view.dart';
 import 'package:saladova_customer/services/customer_session_service.dart';
 import 'package:saladova_design_system/saladova_design_system.dart';
 
@@ -208,11 +207,11 @@ void main() {
     expect(find.text('rohan@saladova.com'), findsOneWidget);
 
     for (final label in const [
-      'Subscription',
       'Order History',
       'Address Book',
       'Saved',
-      'Terms of Use',
+      'Privacy Policy',
+      'Terms & Conditions',
       'Contact Us',
       'Logout',
     ]) {
@@ -241,78 +240,6 @@ void main() {
     expect(fakeClient.logoutCalled, isTrue);
     expect(session.hasAuthenticatedSession, isFalse);
     expect(find.byType(PhoneLoginScreen), findsOneWidget);
-  });
-
-  testWidgets('MySubscriptionsLandingView handles empty, error, active, and past subscription states distinctly', (tester) async {
-    bool exploreTapped = false;
-    bool retryTapped = false;
-
-    // 1. Error state != Empty state
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.lightTheme,
-        home: Scaffold(
-          body: MySubscriptionsLandingView(
-            activeSubscriptions: const [],
-            errorMessage: 'Network down',
-            onRetry: () => retryTapped = true,
-            onGetSubscription: () => exploreTapped = true,
-            onManageSubscription: (_) {},
-          ),
-        ),
-      ),
-    );
-    expect(find.text('Unable to Load Subscriptions'), findsOneWidget);
-    expect(find.text('No Subscriptions Yet'), findsNothing);
-    await tester.tap(find.text('Retry'));
-    expect(retryTapped, isTrue);
-
-    // 2. Empty state -> No Subscriptions Yet + Explore Subscriptions
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.lightTheme,
-        home: Scaffold(
-          body: MySubscriptionsLandingView(
-            activeSubscriptions: const [],
-            onGetSubscription: () => exploreTapped = true,
-            onManageSubscription: (_) {},
-          ),
-        ),
-      ),
-    );
-    expect(find.text('No Subscriptions Yet'), findsOneWidget);
-    expect(
-      find.text("You haven't subscribed to a meal plan yet. Explore our subscription options and enjoy fresh meals planned around your routine."),
-      findsOneWidget,
-    );
-    await tester.tap(find.text('Explore Subscriptions'));
-    expect(exploreTapped, isTrue);
-
-    // 3. Past subscriptions without active subscription -> No Active Subscription + History
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.lightTheme,
-        home: Scaffold(
-          body: MySubscriptionsLandingView(
-            activeSubscriptions: const [
-              {
-                'id': 'sub-old-1',
-                'subscriptionNumber': 'SLD-SUB-900',
-                'status': 'EXPIRED',
-                'totalEntitlement': 12,
-                'expiryDate': '2026-10-01T00:00:00Z',
-                'plan': {'name': '14-Day Active Protein'},
-              },
-            ],
-            onGetSubscription: () {},
-            onManageSubscription: (_) {},
-          ),
-        ),
-      ),
-    );
-    expect(find.text('NO ACTIVE SUBSCRIPTION'), findsOneWidget);
-    expect(find.text('Subscription History'), findsOneWidget);
-    expect(find.text('14-Day Active Protein'), findsOneWidget);
   });
 
   testWidgets('OrderHistoryScreen tests error vs empty vs populated + OrderDetailScreen', (tester) async {
@@ -430,8 +357,18 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Configured refund policy from backend.'),
+      500,
+      scrollable: find
+          .descendant(
+            of: find.byType(ListView),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
     expect(find.text('Configured refund policy from backend.'), findsOneWidget);
-    expect(find.text('PENDING CMS'), findsNWidgets(2));
+    expect(find.text('DRAFT'), findsWidgets);
 
     // ContactUs: shows only configured supportPhone, no fake email/whatsapp
     await tester.pumpWidget(

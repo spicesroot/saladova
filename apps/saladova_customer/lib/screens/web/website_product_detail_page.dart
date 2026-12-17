@@ -5,7 +5,27 @@ import '../../models/cart_item.dart';
 import '../../models/catalog_item.dart';
 import '../../services/website_app_store.dart';
 import '../../widgets/web/website_page_shell.dart';
-import '../product_customization_sheet.dart';
+class CustomizationAddOnItem {
+  final String id;
+  final String name;
+  final String categoryKey;
+  final String websiteSubCategory;
+  final int grams;
+  final double price;
+  final String imagePath;
+  final bool isVeg;
+
+  const CustomizationAddOnItem({
+    required this.id,
+    required this.name,
+    required this.categoryKey,
+    this.websiteSubCategory = 'FRESH_VEGGIES',
+    required this.grams,
+    required this.price,
+    required this.imagePath,
+    this.isVeg = true,
+  });
+}
 
 class _ToppingCategoryMeta {
   final String key;
@@ -361,10 +381,7 @@ class _WebsiteProductDetailPageState extends State<WebsiteProductDetailPage> {
     }
   }
 
-  List<CustomizationAddOnItem> get _effectiveAddOns =>
-      ProductCustomizationSheet.liveAddOns.isNotEmpty
-          ? ProductCustomizationSheet.liveAddOns
-          : _allAddOns;
+  List<CustomizationAddOnItem> get _effectiveAddOns => _allAddOns;
 
   List<CustomizationAddOnItem> _availableAddOnsFor(CatalogProduct product) {
     final recipeAddOns = product.ingredientBreakdown

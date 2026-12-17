@@ -25,20 +25,16 @@ class AdminShell extends StatelessWidget {
     return switch (section) {
       AdminNavSection.dashboard => Icons.space_dashboard_outlined,
       AdminNavSection.reports => Icons.insights_outlined,
-      AdminNavSection.products => Icons.lunch_dining_outlined,
+      AdminNavSection.products => Icons.inventory_outlined,
       AdminNavSection.pricing => Icons.sell_outlined,
-      AdminNavSection.addons => Icons.add_circle_outline,
-      AdminNavSection.ingredientLibrary => Icons.eco_outlined,
-      AdminNavSection.byos => Icons.tune_rounded,
+      AdminNavSection.coupons => Icons.local_offer_outlined,
       AdminNavSection.websiteMedia => Icons.photo_library_outlined,
       AdminNavSection.websiteSections => Icons.web_outlined,
       AdminNavSection.customers => Icons.people_outline_rounded,
       AdminNavSection.orders => Icons.shopping_bag_outlined,
-      AdminNavSection.subscriptions => Icons.calendar_month_outlined,
-      AdminNavSection.kitchen => Icons.soup_kitchen_outlined,
       AdminNavSection.inventory => Icons.inventory_2_outlined,
       AdminNavSection.suppliers => Icons.storefront_outlined,
-      AdminNavSection.delivery => Icons.local_shipping_outlined,
+      AdminNavSection.shipping => Icons.local_shipping_outlined,
       AdminNavSection.notifications => Icons.notifications_none_rounded,
       AdminNavSection.access => Icons.verified_user_outlined,
     };
@@ -50,9 +46,7 @@ class AdminShell extends StatelessWidget {
     final isDesktop = width >= 960;
     final normalizedSectionPath = currentPath.startsWith('/catalog/products/')
         ? '/catalog/products'
-        : currentPath.startsWith('/catalog/byos/')
-            ? '/catalog/byos'
-            : currentPath;
+        : currentPath;
     final currentSection = AdminNavSection.fromPath(normalizedSectionPath) ??
         AdminNavSection.dashboard;
 
@@ -142,7 +136,7 @@ class AdminShell extends StatelessWidget {
                   ),
                   child: const Center(
                     child: Text(
-                      'S',
+                      'A',
                       style: TextStyle(
                         color: AppColors.pureWhite,
                         fontWeight: FontWeight.w900,
@@ -157,12 +151,12 @@ class AdminShell extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Text(
-                        'SALADOVA',
+                        'COMMERCE ADMIN',
                         style: TextStyle(
                           color: AppColors.pureWhite,
                           fontWeight: FontWeight.w800,
                           letterSpacing: 1.1,
-                          fontSize: 15,
+                          fontSize: 14,
                         ),
                       ),
                       Row(
@@ -347,7 +341,7 @@ class AdminShell extends StatelessWidget {
                   Row(
                     children: [
                       Text(
-                        'SALADOVA',
+                        'Admin',
                         style: AppTypography.caption.copyWith(
                           color: AdminColors.textMuted,
                           fontWeight: FontWeight.w600,

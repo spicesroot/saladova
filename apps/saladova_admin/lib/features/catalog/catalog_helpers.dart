@@ -16,8 +16,10 @@ const List<String> kMeasurementTypes = [
   'CUSTOM_INCREMENT',
 ];
 
-const String kCustomerWebOrigin = 'https://saladova-web.vercel.app';
-const String kApiOrigin = 'https://saladova-api-saladovawork-3445.vercel.app';
+const String kCustomerWebOrigin =
+    String.fromEnvironment('CUSTOMER_WEB_ORIGIN', defaultValue: '');
+const String kApiOrigin =
+    String.fromEnvironment('API_ORIGIN', defaultValue: '');
 
 /// Resolves relative Flutter asset paths (stored in DB for Customer App/Web),
 /// API-relative paths, and absolute URLs into browser-loadable URLs.

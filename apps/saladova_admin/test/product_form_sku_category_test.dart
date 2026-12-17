@@ -167,41 +167,12 @@ void main() {
         expect(find.widgetWithText(TextFormField, 'Quantity Step *'),
             findsNothing);
 
-        // Essential Salad fields MUST remain present.
+        // Essential fields MUST remain present.
         expect(find.widgetWithText(TextFormField, 'Base Price (₹) *'),
             findsOneWidget);
         expect(find.text('Salads (SALADS)'), findsOneWidget);
-
-        // Section 3: Complete Ingredient Library loaded into Recipe Breakdown by group
-        // with separate Qty and Price fields; Section 6 Assigned Add-Ons removed.
-        expect(find.text('Veggies (1)'), findsOneWidget);
-        expect(find.text('Toppings (2)'), findsOneWidget);
-        expect(find.text('Baby Spinach Leaves'), findsOneWidget);
-        expect(find.text('Broccoli'), findsOneWidget);
-        expect(find.text('Cherry Tomatoes'), findsOneWidget);
         expect(find.textContaining('Assigned Add-Ons'), findsNothing);
-
-        final qtyFields = find.widgetWithText(TextFormField, 'Qty');
-        final priceFields = find.widgetWithText(TextFormField, 'Price');
-        expect(qtyFields, findsNWidgets(3));
-        expect(priceFields, findsNWidgets(3));
-
-        await tester.ensureVisible(qtyFields.at(1));
-        await tester.enterText(qtyFields.at(1), '75');
-        await tester.enterText(priceFields.at(1), '35');
-        await tester.pump();
-        expect(
-          tester.widget<TextFormField>(qtyFields.at(1)).controller!.text,
-          '75',
-        );
-        expect(
-          tester.widget<TextFormField>(priceFields.at(1)).controller!.text,
-          '35',
-        );
-        expect(
-          tester.widget<TextFormField>(qtyFields.last).controller!.text,
-          isEmpty,
-        );
+        expect(find.text('Baby Spinach Leaves'), findsNothing);
 
         // Enter product name -> SKU updates automatically with SALADS prefix.
         await tester.enterText(
@@ -383,22 +354,13 @@ void main() {
         await tester.pump();
         expect(skuField.controller!.text, 'SALAD-AVOCADO-CRUNCH');
 
-        // Edit mode: Broccoli (60g) is restored in Recipe Breakdown while
-        // Baby Spinach Leaves & Cherry Tomatoes remain empty.
-        expect(find.text('Toppings (2)'), findsOneWidget);
+        // Edit mode: saved product metadata item (Broccoli 60g) is preserved.
+        expect(find.text('Broccoli'), findsOneWidget);
         final qtyFields = find.widgetWithText(TextFormField, 'Qty');
-        expect(qtyFields, findsNWidgets(3));
-        expect(
-          tester.widget<TextFormField>(qtyFields.at(1)).controller!.text,
-          '60',
-        );
+        expect(qtyFields, findsOneWidget);
         expect(
           tester.widget<TextFormField>(qtyFields.first).controller!.text,
-          isEmpty,
-        );
-        expect(
-          tester.widget<TextFormField>(qtyFields.last).controller!.text,
-          isEmpty,
+          '60',
         );
       },
     );

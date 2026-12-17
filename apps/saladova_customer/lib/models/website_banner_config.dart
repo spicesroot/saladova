@@ -8,6 +8,8 @@ enum WebsiteHeroActionType {
   shopNaturalProducts,
   buildYourOwnSalad,
   exploreSubscriptions,
+  exploreCatalog,
+  specialOffers,
 }
 
 /// Website-only hero banner model kept independent from Mobile App hero data

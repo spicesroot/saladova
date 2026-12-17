@@ -396,7 +396,7 @@ class _WebsiteSectionsScreenState extends State<WebsiteSectionsScreen> {
                   ),
                   SizedBox(height: 4),
                   Text(
-                    'Manage Choose Your Favorites, Subscription Banner, Hot Picks, and Natural Products Showcase.',
+                    'Manage Choose Your Favorites, Hot Picks, and Natural Products Showcase.',
                     style: TextStyle(fontSize: 13, color: AppColors.textMuted),
                   ),
                 ],
@@ -421,22 +421,16 @@ class _WebsiteSectionsScreenState extends State<WebsiteSectionsScreen> {
                 label: Text('Choose Your Favorites'),
               ),
               ButtonSegment<int>(
-                value: 1,
-                icon: Icon(Icons.calendar_month_outlined, size: 18),
-                label: Text('Subscription Banner'),
-              ),
-              ButtonSegment<int>(
                 value: 2,
                 icon: Icon(Icons.grid_view_outlined, size: 18),
-                label: Text('Hot Picks & Natural Pantry'),
+                label: Text('Hot Picks & Natural Showcase'),
               ),
             ],
-            selected: {_activeTab},
+            selected: {_activeTab == 1 ? 0 : _activeTab},
             onSelectionChanged: (sel) => setState(() => _activeTab = sel.first),
           ),
           const SizedBox(height: AppSpacing.space4),
-          if (_activeTab == 0) _buildFavoritesTab(),
-          if (_activeTab == 1) _buildSubscriptionTab(),
+          if (_activeTab == 0 || _activeTab == 1) _buildFavoritesTab(),
           if (_activeTab == 2) _buildHotPicksAndNaturalTab(),
         ],
       ),
@@ -465,103 +459,6 @@ class _WebsiteSectionsScreenState extends State<WebsiteSectionsScreen> {
                 .go('/catalog/products?division=FRESH_FOOD&view=management'),
             icon: const Icon(Icons.open_in_new_rounded, size: 18),
             label: const Text('Open Fresh Menu → Category Management'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSubscriptionTab() {
-    return Container(
-      padding: const EdgeInsets.all(AppSpacing.space4),
-      decoration: BoxDecoration(
-        color: AppColors.pureWhite,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.borderSubtle),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Show Website Subscription Banner'),
-            subtitle: const Text(
-              'Independent from Hero Banners. Preserves Website-only full-width campaign banner layout.',
-            ),
-            value: _subVisible,
-            onChanged: (v) => setState(() => _subVisible = v),
-          ),
-          const SizedBox(height: AppSpacing.space3),
-          AdminImageUploadField(
-            apiClient: widget.session.apiClient,
-            controller: _subImageCtrl,
-            folder: 'website',
-            label: 'Subscription Banner Background Image',
-          ),
-          const SizedBox(height: AppSpacing.space3),
-          TextFormField(
-            controller: _subEyebrowCtrl,
-            decoration: const InputDecoration(
-              labelText: 'Eyebrow Label',
-              border: OutlineInputBorder(),
-            ),
-          ),
-          const SizedBox(height: AppSpacing.space3),
-          Row(
-            children: [
-              Expanded(
-                child: TextFormField(
-                  controller: _subHeadingPrefixCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Heading Part 1 (White)',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-              ),
-              const SizedBox(width: AppSpacing.space3),
-              Expanded(
-                child: TextFormField(
-                  controller: _subHeadingAccentCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Heading Part 2 (Lime Accent)',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.space3),
-          TextFormField(
-            controller: _subDescCtrl,
-            maxLines: 2,
-            decoration: const InputDecoration(
-              labelText: 'Description',
-              border: OutlineInputBorder(),
-            ),
-          ),
-          const SizedBox(height: AppSpacing.space3),
-          Row(
-            children: [
-              Expanded(
-                child: TextFormField(
-                  controller: _subCtaCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'CTA Button Text',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-              ),
-              const SizedBox(width: AppSpacing.space3),
-              Expanded(
-                child: TextFormField(
-                  controller: _subRouteCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'CTA Route',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-              ),
-            ],
           ),
         ],
       ),

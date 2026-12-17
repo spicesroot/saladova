@@ -68,7 +68,7 @@ Future<void> showWebsiteCartOverlay([BuildContext? fallbackContext]) async {
           onClose: () => Navigator.of(ctx, rootNavigator: true).pop(),
           onExploreMenu: () {
             Navigator.of(ctx, rootNavigator: true).pop();
-            websiteNavigatorKey.currentState?.pushNamed('/salads');
+            websiteNavigatorKey.currentState?.pushNamed('/natural-products');
           },
           onProceedToCheckout: () {
             Navigator.of(ctx, rootNavigator: true).pop();

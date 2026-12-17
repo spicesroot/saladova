@@ -158,7 +158,6 @@ export class AuthService {
       customer = await this.prisma.customer.create({
         data: {
           phone,
-          wellnessGoal: 'EVERYDAY_WELLNESS',
         },
       });
       isNewCustomer = true;
@@ -182,7 +181,6 @@ export class AuthService {
         phone: customer.phone,
         fullName: customer.fullName,
         email: customer.email,
-        wellnessGoal: customer.wellnessGoal,
       },
     };
   }
@@ -203,7 +201,6 @@ export class AuthService {
         phone: customer.phone,
         fullName: customer.fullName,
         email: customer.email,
-        wellnessGoal: customer.wellnessGoal,
         status: customer.status,
         createdAt: customer.createdAt,
       },
@@ -239,7 +236,6 @@ export class AuthService {
       data: {
         fullName: nextFullName,
         email: nextEmail,
-        wellnessGoal: (dto.wellnessGoal as any) || customer.wellnessGoal,
       },
     });
 
@@ -251,7 +247,6 @@ export class AuthService {
         phone: updated.phone,
         fullName: updated.fullName,
         email: updated.email,
-        wellnessGoal: updated.wellnessGoal,
         status: updated.status,
         createdAt: updated.createdAt,
       },

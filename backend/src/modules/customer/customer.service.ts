@@ -39,7 +39,6 @@ export class CustomerService {
           _count: {
             select: {
               orders: true,
-              subscriptions: true,
             },
           },
         },
@@ -56,13 +55,13 @@ export class CustomerService {
         customers: customers.map((c) => ({
           id: c.id,
           phone: c.phone,
-          fullName: c.fullName || 'Valued Saladova Customer',
+          fullName: c.fullName || 'Valued Customer',
           email: c.email,
           status: c.status,
           statusReason: c.statusReason,
           defaultAddress: c.addresses[0] || null,
           totalOrders: c._count.orders,
-          totalSubscriptions: c._count.subscriptions,
+          totalSubscriptions: 0,
           createdAt: c.createdAt,
         })),
       },
@@ -80,16 +79,7 @@ export class CustomerService {
           take: 10,
           orderBy: { createdAt: 'desc' },
           include: {
-            deliverySlot: true,
             items: true,
-          },
-        },
-        subscriptions: {
-          take: 5,
-          orderBy: { createdAt: 'desc' },
-          include: {
-            plan: true,
-            _count: { select: { deliveries: true } },
           },
         },
         notificationLogs: {

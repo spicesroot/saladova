@@ -318,14 +318,6 @@ class _WebsiteAccountDrawerHost extends StatelessWidget {
                                 onTap: () => _navigateToRoute('/account/profile'),
                               ),
                               _DrawerMenuItem(
-                                icon: Icons.autorenew_rounded,
-                                label: 'My Subscriptions',
-                                badgeText: store.activeSubscriptions.isNotEmpty
-                                    ? '${store.activeSubscriptions.length}'
-                                    : null,
-                                onTap: () => _navigateToRoute('/account/subscriptions'),
-                              ),
-                              _DrawerMenuItem(
                                 icon: Icons.receipt_long_outlined,
                                 label: 'Order History',
                                 onTap: () => _navigateToRoute('/account/orders'),

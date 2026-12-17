@@ -57,9 +57,15 @@ class WebsiteCampaignCardsSection extends StatelessWidget {
             height: bannerHeight,
             width: width,
             isDesktop: isDesktop,
-            onTap: () => onNavigateRoute(
-              card.routeName.isNotEmpty ? card.routeName : '/subscriptions',
-            ),
+            onTap: () {
+              final target = card.routeName.trim();
+              final safeRoute = (target.isEmpty ||
+                      target == '/subscriptions' ||
+                      target == '/build-your-own-salad')
+                  ? '/natural-products'
+                  : target;
+              onNavigateRoute(safeRoute);
+            },
           ),
         ),
       ),

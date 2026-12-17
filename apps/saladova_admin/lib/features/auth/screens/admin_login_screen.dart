@@ -185,7 +185,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                           borderRadius: BorderRadius.circular(10),
                         ),
                         child: const Text(
-                          'SALADOVA',
+                          'COMMERCE ADMIN',
                           style: TextStyle(
                             color: AppColors.pureWhite,
                             fontWeight: FontWeight.w900,

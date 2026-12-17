@@ -12,7 +12,6 @@ import '../../services/customer_session_service.dart';
 import '../../services/phone_auth_service.dart';
 import '../../services/website_app_store.dart';
 import '../../widgets/web/website_page_shell.dart';
-import '../subscription_detail_sheet.dart';
 
 /// Dedicated Website Phone-Number + OTP Login Page (`/login`).
 /// Preserves the existing SALADOVA Phone + OTP verification flow on desktop.
@@ -1038,7 +1037,6 @@ class _MobileAccountTabs extends StatelessWidget {
     const items = [
       ('overview', 'Overview', '/account'),
       ('profile', 'Profile', '/account/profile'),
-      ('subscriptions', 'Subscriptions', '/account/subscriptions'),
       ('orders', 'Orders', '/account/orders'),
       ('addresses', 'Addresses', '/account/addresses'),
       ('saved', 'Saved', '/account/saved-products'),
@@ -1420,13 +1418,13 @@ class _AccountSubscriptionsPanel extends StatelessWidget {
               ),
               ElevatedButton(
                 onPressed: () =>
-                    Navigator.of(context).pushNamed('/subscriptions'),
+                    Navigator.of(context).pushNamed('/natural-products'),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.coral,
                   foregroundColor: AppColors.pureWhite,
                   elevation: 0,
                 ),
-                child: const Text('Start New Subscription'),
+                child: const Text('Browse Products'),
               ),
             ],
           ),
@@ -1487,20 +1485,8 @@ class _AccountSubscriptionsPanel extends StatelessWidget {
                         ),
                       ),
                       OutlinedButton(
-                        onPressed: () {
-                          showModalBottomSheet(
-                            context: context,
-                            isScrollControlled: true,
-                            backgroundColor: Colors.transparent,
-                            builder: (_) => SubscriptionDetailSheet(
-                              apiClient: store.apiClient,
-                              subscriptionId: (sub['id'] ?? '').toString(),
-                              onSubscriptionUpdated:
-                                  store.loadCustomerSubscriptions,
-                            ),
-                          );
-                        },
-                        child: const Text('Manage'),
+                        onPressed: () => Navigator.of(context).pushNamed('/account/orders'),
+                        child: const Text('View Orders'),
                       ),
                     ],
                   ),
@@ -1967,12 +1953,13 @@ class _AccountSavedProductsPanel extends StatelessWidget {
                 ),
                 const SizedBox(height: 16),
                 ElevatedButton(
-                  onPressed: () => Navigator.of(context).pushNamed('/salads'),
+                  onPressed: () =>
+                      Navigator.of(context).pushNamed('/natural-products'),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.coral,
                     foregroundColor: AppColors.pureWhite,
                   ),
-                  child: const Text('Explore Menu'),
+                  child: const Text('Explore Products'),
                 ),
               ],
             )

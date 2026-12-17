@@ -462,17 +462,6 @@ class AdminApiClient {
     return (json['data'] as Map<String, dynamic>?) ?? {};
   }
 
-  Future<Map<String, dynamic>> getKitchenDashboard({
-    String? date,
-    String? slotId,
-  }) async {
-    final query = <String, String>{};
-    if (date != null && date.trim().isNotEmpty) query['date'] = date.trim();
-    if (slotId != null && slotId.trim().isNotEmpty) query['slotId'] = slotId.trim();
-    final json = await _authorizedGet('/admin/operations/kitchen/dashboard', query: query);
-    return (json['data'] as Map<String, dynamic>?) ?? {};
-  }
-
   Future<Map<String, dynamic>> getInventoryValuation({String? division}) async {
     final query = <String, String>{};
     if (division != null && division.trim().isNotEmpty) {
@@ -489,16 +478,6 @@ class AdminApiClient {
     }
     final json = await _authorizedGet('/admin/inventory/alerts/low-stock', query: query);
     return (json['data'] as List<dynamic>?) ?? [];
-  }
-
-  Future<Map<String, dynamic>> getDeliveryDashboard() async {
-    final json = await _authorizedGet('/admin/operations/delivery/dashboard');
-    return (json['data'] as Map<String, dynamic>?) ?? json;
-  }
-
-  Future<Map<String, dynamic>> getSubscriptionDashboard() async {
-    final json = await _authorizedGet('/admin/subscriptions/dashboard');
-    return (json['data'] as Map<String, dynamic>?) ?? {};
   }
 
   Future<Map<String, dynamic>> getSalesReports({String? range}) async {
@@ -552,6 +531,101 @@ class AdminApiClient {
         Uri.parse('$baseUrl/admin/orders/$orderId/status'),
         headers: _authHeaders,
         body: jsonEncode({'status': status, if (notes != null) 'notes': notes}),
+      ),
+    );
+  }
+
+  Future<Map<String, dynamic>> updateOrderShipment(
+    String orderId,
+    Map<String, dynamic> payload,
+  ) {
+    return _authorizedRequest(
+      () => _http.patch(
+        Uri.parse('$baseUrl/admin/orders/$orderId/shipment'),
+        headers: _authHeaders,
+        body: jsonEncode(payload),
+      ),
+    );
+  }
+
+  Future<Map<String, dynamic>> resolveOrderReturn(
+    String orderId,
+    Map<String, dynamic> payload,
+  ) {
+    return _authorizedRequest(
+      () => _http.patch(
+        Uri.parse('$baseUrl/admin/orders/$orderId/return'),
+        headers: _authHeaders,
+        body: jsonEncode(payload),
+      ),
+    );
+  }
+
+  // -------------------------------------------------------------
+  // COUPONS & SHIPPING ZONES
+  // -------------------------------------------------------------
+
+  Future<List<dynamic>> getCoupons() async {
+    final json = await _authorizedGet('/admin/coupons');
+    return (json['data'] as List<dynamic>?) ?? [];
+  }
+
+  Future<Map<String, dynamic>> createCoupon(Map<String, dynamic> payload) {
+    return _authorizedRequest(
+      () => _http.post(
+        Uri.parse('$baseUrl/admin/coupons'),
+        headers: _authHeaders,
+        body: jsonEncode(payload),
+      ),
+    );
+  }
+
+  Future<Map<String, dynamic>> updateCoupon(
+    String id,
+    Map<String, dynamic> payload,
+  ) {
+    return _authorizedRequest(
+      () => _http.patch(
+        Uri.parse('$baseUrl/admin/coupons/$id'),
+        headers: _authHeaders,
+        body: jsonEncode(payload),
+      ),
+    );
+  }
+
+  Future<Map<String, dynamic>> deleteCoupon(String id) {
+    return _authorizedRequest(
+      () => _http.delete(
+        Uri.parse('$baseUrl/admin/coupons/$id'),
+        headers: _authHeaders,
+      ),
+    );
+  }
+
+  Future<List<dynamic>> getShippingZones() async {
+    final json = await _authorizedGet('/admin/shipping-zones');
+    return (json['data'] as List<dynamic>?) ?? [];
+  }
+
+  Future<Map<String, dynamic>> createShippingZone(Map<String, dynamic> payload) {
+    return _authorizedRequest(
+      () => _http.post(
+        Uri.parse('$baseUrl/admin/shipping-zones'),
+        headers: _authHeaders,
+        body: jsonEncode(payload),
+      ),
+    );
+  }
+
+  Future<Map<String, dynamic>> updateShippingZone(
+    String id,
+    Map<String, dynamic> payload,
+  ) {
+    return _authorizedRequest(
+      () => _http.patch(
+        Uri.parse('$baseUrl/admin/shipping-zones/$id'),
+        headers: _authHeaders,
+        body: jsonEncode(payload),
       ),
     );
   }
@@ -1210,31 +1284,6 @@ class AdminApiClient {
   }
 
   // =========================================================================
-  // PHASE 2B: BUILD YOUR OWN SALAD (BYOS) MANAGEMENT
-  // =========================================================================
-
-  Future<Map<String, dynamic>> getAdminByosOverview() async {
-    final json = await _authorizedGet('/admin/byos/overview');
-    return (json['data'] as Map<String, dynamic>?) ?? {};
-  }
-
-  Future<Map<String, dynamic>> getAdminByosSettings() async {
-    final json = await _authorizedGet('/admin/byos/settings');
-    return (json['data'] as Map<String, dynamic>?) ?? {};
-  }
-
-  Future<Map<String, dynamic>> updateAdminByosSettings({
-    required double baseSaladPrice,
-  }) {
-    return _authorizedRequest(
-      () => _http.patch(
-        Uri.parse('$baseUrl/admin/byos/settings'),
-        headers: _authHeaders,
-        body: jsonEncode({'baseSaladPrice': baseSaladPrice}),
-      ),
-    );
-  }
-
   // =========================================================================
   // PHASE 2C: SUPABASE MEDIA UPLOAD & WEBSITE BANNERS
   // =========================================================================
@@ -1404,205 +1453,4 @@ class AdminApiClient {
     return (json['data'] as List<dynamic>?) ?? [];
   }
 
-  Future<List<Map<String, dynamic>>> getIngredientLibraryCategories() async {
-    final json =
-        await _authorizedGet('/admin/catalog/ingredient-library/categories');
-    return ((json['data'] as List<dynamic>?) ?? const [])
-        .whereType<Map<String, dynamic>>()
-        .toList();
-  }
-
-  Future<Map<String, dynamic>> getIngredientLibrary({
-    String? categoryId,
-    bool includeHidden = true,
-  }) async {
-    final query = <String, String>{};
-    if (categoryId != null && categoryId.trim().isNotEmpty) {
-      query['categoryId'] = categoryId.trim();
-    }
-    if (!includeHidden) {
-      query['includeHidden'] = 'false';
-    }
-    final json = await _authorizedGet(
-      '/admin/catalog/ingredient-library',
-      query: query.isEmpty ? null : query,
-    );
-    return (json['data'] as Map<String, dynamic>?) ?? {};
-  }
-
-  Future<Map<String, dynamic>> duplicateIngredientLibrary({
-    String? sourceCategoryId,
-    required String targetCategoryId,
-  }) async {
-    final json = await _authorizedRequest(
-      () => _http.post(
-        Uri.parse('$baseUrl/admin/catalog/ingredient-library/duplicate'),
-        headers: _authHeaders,
-        body: jsonEncode({
-          if (sourceCategoryId != null && sourceCategoryId.trim().isNotEmpty)
-            'sourceCategoryId': sourceCategoryId.trim(),
-          'targetCategoryId': targetCategoryId.trim(),
-        }),
-      ),
-    );
-    invalidateCache('/admin/catalog');
-    return (json['data'] as Map<String, dynamic>?) ?? {};
-  }
-
-  Future<Map<String, dynamic>> addIngredientLibraryGroup(
-    String label, {
-    String? categoryId,
-  }) async {
-    final json = await _authorizedRequest(
-      () => _http.post(
-        Uri.parse('$baseUrl/admin/catalog/ingredient-library/groups'),
-        headers: _authHeaders,
-        body: jsonEncode({
-          'label': label,
-          if (categoryId != null && categoryId.trim().isNotEmpty)
-            'categoryId': categoryId.trim(),
-        }),
-      ),
-    );
-    invalidateCache('/admin/catalog');
-    return (json['data'] as Map<String, dynamic>?) ?? {};
-  }
-
-  Future<Map<String, dynamic>> renameIngredientLibraryGroup(
-    String groupKey,
-    String label, {
-    String? categoryId,
-  }) async {
-    final json = await _authorizedRequest(
-      () => _http.patch(
-        Uri.parse(
-          '$baseUrl/admin/catalog/ingredient-library/groups/${Uri.encodeComponent(groupKey)}',
-        ),
-        headers: _authHeaders,
-        body: jsonEncode({
-          'label': label,
-          if (categoryId != null && categoryId.trim().isNotEmpty)
-            'categoryId': categoryId.trim(),
-        }),
-      ),
-    );
-    invalidateCache('/admin/catalog');
-    return (json['data'] as Map<String, dynamic>?) ?? {};
-  }
-
-  Future<Map<String, dynamic>> deleteIngredientLibraryGroup(
-    String groupKey, {
-    String? categoryId,
-  }) async {
-    final uri = Uri.parse(
-      '$baseUrl/admin/catalog/ingredient-library/groups/${Uri.encodeComponent(groupKey)}',
-    ).replace(
-      queryParameters: (categoryId != null && categoryId.trim().isNotEmpty)
-          ? {'categoryId': categoryId.trim()}
-          : null,
-    );
-    final json = await _authorizedRequest(
-      () => _http.delete(uri, headers: _authHeaders),
-    );
-    invalidateCache('/admin/catalog');
-    return (json['data'] as Map<String, dynamic>?) ?? {};
-  }
-
-  Future<Map<String, dynamic>> addIngredientLibraryItem({
-    required String name,
-    required String groupKey,
-    required String imagePath,
-    double? price,
-    int? grams,
-    String? categoryId,
-    String? inventoryItemId,
-    String? unitOfMeasure,
-  }) async {
-    final json = await _authorizedRequest(
-      () => _http.post(
-        Uri.parse('$baseUrl/admin/catalog/ingredient-library/items'),
-        headers: _authHeaders,
-        body: jsonEncode({
-          'name': name,
-          'groupKey': groupKey,
-          'imagePath': imagePath,
-          if (price != null) 'price': price,
-          if (grams != null) 'grams': grams,
-          if (categoryId != null && categoryId.trim().isNotEmpty)
-            'categoryId': categoryId.trim(),
-          if (inventoryItemId != null && inventoryItemId.trim().isNotEmpty)
-            'inventoryItemId': inventoryItemId.trim(),
-          if (unitOfMeasure != null && unitOfMeasure.trim().isNotEmpty)
-            'unitOfMeasure': unitOfMeasure.trim(),
-        }),
-      ),
-    );
-    invalidateCache('/admin/catalog');
-    return (json['data'] as Map<String, dynamic>?) ?? {};
-  }
-
-  Future<Map<String, dynamic>> updateIngredientLibraryItem(
-    String itemId, {
-    required String name,
-    required String imagePath,
-    bool? isVisible,
-    double? price,
-    int? grams,
-    String? categoryId,
-    String? inventoryItemId,
-    bool clearInventoryLink = false,
-    String? unitOfMeasure,
-  }) async {
-    final payload = <String, dynamic>{
-      'name': name,
-      'imagePath': imagePath,
-    };
-    if (isVisible != null) {
-      payload['isVisible'] = isVisible;
-    }
-    if (price != null) {
-      payload['price'] = price;
-    }
-    if (grams != null) {
-      payload['grams'] = grams;
-    }
-    if (categoryId != null && categoryId.trim().isNotEmpty) {
-      payload['categoryId'] = categoryId.trim();
-    }
-    if (clearInventoryLink) {
-      payload['inventoryItemId'] = null;
-    } else if (inventoryItemId != null && inventoryItemId.trim().isNotEmpty) {
-      payload['inventoryItemId'] = inventoryItemId.trim();
-    }
-    if (unitOfMeasure != null && unitOfMeasure.trim().isNotEmpty) {
-      payload['unitOfMeasure'] = unitOfMeasure.trim();
-    }
-    final json = await _authorizedRequest(
-      () => _http.patch(
-        Uri.parse('$baseUrl/admin/catalog/ingredient-library/items/$itemId'),
-        headers: _authHeaders,
-        body: jsonEncode(payload),
-      ),
-    );
-    invalidateCache('/admin/catalog');
-    return (json['data'] as Map<String, dynamic>?) ?? {};
-  }
-
-  Future<Map<String, dynamic>> deleteIngredientLibraryItem(
-    String itemId, {
-    String? categoryId,
-  }) async {
-    final uri = Uri.parse(
-      '$baseUrl/admin/catalog/ingredient-library/items/$itemId',
-    ).replace(
-      queryParameters: (categoryId != null && categoryId.trim().isNotEmpty)
-          ? {'categoryId': categoryId.trim()}
-          : null,
-    );
-    final json = await _authorizedRequest(
-      () => _http.delete(uri, headers: _authHeaders),
-    );
-    invalidateCache('/admin/catalog');
-    return (json['data'] as Map<String, dynamic>?) ?? {};
-  }
 }

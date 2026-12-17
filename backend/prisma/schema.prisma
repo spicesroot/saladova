@@ -8,17 +8,6 @@ generator client {
   provider = "prisma-client-js"
 }
 
-enum WellnessGoal {
-  EVERYDAY_WELLNESS
-  PROTEIN_FOCUS
-  LIGHTER_MEALS
-  FIBRE_FOCUS
-  PLANT_POWERED
-  BALANCED_EATING
-  MY_OWN_CHOICE
-  WEIGHT_MANAGEMENT
-}
-
 enum ProductType {
   READY_SALAD
   HEALTHY_BOWL
@@ -30,34 +19,6 @@ enum ProductType {
 enum MeasurementType {
   FIXED_VARIANT
   CUSTOM_INCREMENT
-}
-
-enum SubscriptionDurationModel {
-  CALENDAR_DAYS
-  DELIVERY_COUNT
-}
-
-enum MealSelectionModel {
-  INDIVIDUAL_DAILY
-  REPEAT_PATTERN
-}
-
-enum SubscriptionStatus {
-  PENDING_PAYMENT
-  ACTIVE
-  PAUSED
-  EXPIRED
-  CANCELLED
-}
-
-enum DeliveryStatus {
-  SCHEDULED
-  PREPARING
-  DISPATCHED
-  DELIVERED
-  PAUSED
-  SKIPPED
-  CANCELLED
 }
 
 enum CustomerStatus {
@@ -76,13 +37,6 @@ enum OrderStatus {
   READY_FOR_DISPATCH
   DISPATCHED
   DELIVERED
-  CANCELLED
-}
-
-enum BatchStatus {
-  PLANNED
-  IN_PREPARATION
-  COMPLETED
   CANCELLED
 }
 
@@ -112,13 +66,31 @@ enum PurchaseOrderStatus {
   CANCELLED
 }
 
-enum DeliveryAssignmentStatus {
-  ASSIGNED
-  PICKED_UP
+enum CouponDiscountType {
+  PERCENTAGE
+  FIXED
+}
+
+enum ShipmentStatus {
+  PENDING_DISPATCH
+  PACKED
+  SHIPPED
+  IN_TRANSIT
   OUT_FOR_DELIVERY
   DELIVERED
   FAILED
   RETURNED
+  CANCELLED
+}
+
+enum ReturnStatus {
+  NONE
+  REQUESTED
+  APPROVED
+  REJECTED
+  RECEIVED_RESTOCKED
+  REFUND_PENDING
+  REFUNDED
 }
 
 enum PaymentStatus {
@@ -154,7 +126,6 @@ model Customer {
   phone             String           @unique @db.VarChar(20)
   fullName          String?          @map("full_name") @db.VarChar(120)
   email             String?          @db.VarChar(255)
-  wellnessGoal      WellnessGoal     @default(EVERYDAY_WELLNESS) @map("wellness_goal")
   isActive          Boolean          @default(true) @map("is_active")
   status            CustomerStatus   @default(ACTIVE)
   statusReason      String?          @map("status_reason") @db.VarChar(255)
@@ -165,7 +136,6 @@ model Customer {
 
   addresses         CustomerAddress[]
   orders            Order[]
-  subscriptions     Subscription[]
   savedProducts     SavedProduct[]
   statusUpdatedBy   AdminUser?       @relation("CustomerStatusUpdater", fields: [statusUpdatedById], references: [id])
   notificationLogs  NotificationLog[]
@@ -188,72 +158,13 @@ model CustomerAddress {
 
   customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
   orders   Order[]
-  subscriptions Subscription[]
 
   @@index([customerId])
   @@map("customer_addresses")
 }
 
-model Kitchen {
-  id                    String   @id @default(uuid()) @db.Uuid
-  code                  String   @unique @db.VarChar(50)
-  name                  String   @db.VarChar(120)
-  latitude              Decimal  @db.Decimal(10, 7)
-  longitude             Decimal  @db.Decimal(10, 7)
-  serviceRadiusKm       Decimal  @default(5.00) @map("service_radius_km") @db.Decimal(4, 2)
-  baseDeliveryFee       Decimal  @default(30.00) @map("base_delivery_fee") @db.Decimal(10, 2)
-  freeDeliveryThreshold Decimal  @default(499.00) @map("free_delivery_threshold") @db.Decimal(10, 2)
-  operatingDays         Json?    @map("operating_days") @db.JsonB
-  openingTime           String   @default("07:00") @map("opening_time") @db.VarChar(10)
-  closingTime           String   @default("22:00") @map("closing_time") @db.VarChar(10)
-  dailyCapacityOrders   Int      @default(200) @map("daily_capacity_orders")
-  isActive              Boolean  @default(true) @map("is_active")
-  createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz
 
-  deliverySlots      DeliverySlot[]
-  deliveryZones      DeliveryZone[]
-  orders             Order[]
-  subscriptions      Subscription[]
-  preparationBatches KitchenPreparationBatch[]
 
-  @@map("kitchens")
-}
-
-model DeliveryZone {
-  id                    String   @id @default(uuid()) @db.Uuid
-  kitchenId             String   @map("kitchen_id") @db.Uuid
-  name                  String   @db.VarChar(100)
-  radiusKm              Decimal  @map("radius_km") @db.Decimal(4, 2)
-  baseDeliveryFee       Decimal  @default(30.00) @map("base_delivery_fee") @db.Decimal(10, 2)
-  freeDeliveryThreshold Decimal  @default(499.00) @map("free_delivery_threshold") @db.Decimal(10, 2)
-  isActive              Boolean  @default(true) @map("is_active")
-  createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz
-
-  kitchen Kitchen @relation(fields: [kitchenId], references: [id], onDelete: Cascade)
-
-  @@index([kitchenId])
-  @@map("delivery_zones")
-}
-
-model DeliverySlot {
-  id                String   @id @default(uuid()) @db.Uuid
-  kitchenId         String   @map("kitchen_id") @db.Uuid
-  name              String   @db.VarChar(50)
-  startTime         String   @map("start_time") @db.VarChar(10)
-  endTime           String   @map("end_time") @db.VarChar(10)
-  cutoffHour        Int      @default(20) @map("cutoff_hour")
-  cutoffMinute      Int      @default(0) @map("cutoff_minute")
-  cutoffSameDay     Boolean  @default(false) @map("cutoff_same_day")
-  maxOrdersCapacity Int      @default(50) @map("max_orders_capacity")
-  isActive          Boolean  @default(true) @map("is_active")
-
-  kitchen                Kitchen                   @relation(fields: [kitchenId], references: [id], onDelete: Cascade)
-  orders                 Order[]
-  subscriptionDeliveries SubscriptionDelivery[]
-  preparationBatches     KitchenPreparationBatch[]
-
-  @@map("delivery_slots")
-}
 
 model Category {
   id           String   @id @default(uuid()) @db.Uuid
@@ -343,89 +254,93 @@ model PricingTier {
   @@map("pricing_tiers")
 }
 
-model ByosCategory {
-  id            String   @id @default(uuid()) @db.Uuid
-  code          String   @unique @db.VarChar(50)
-  name          String   @db.VarChar(100)
-  description   String?  @db.Text
-  displayOrder  Int      @default(0) @map("display_order")
-  isMandatory   Boolean  @default(false) @map("is_mandatory")
-  minSelections Int      @default(0) @map("min_selections")
-  maxSelections Int      @default(5) @map("max_selections")
-  isActive      Boolean  @default(true) @map("is_active")
-  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz
 
-  ingredients ByosIngredient[]
-
-  @@map("byos_categories")
-}
-
-model ByosIngredient {
-  id                 String         @id @default(uuid()) @db.Uuid
-  byosCategoryId     String         @map("byos_category_id") @db.Uuid
-  name               String         @db.VarChar(100)
-  description        String?        @db.Text
-  imageUrl           String?        @map("image_url") @db.Text
-  unitOfMeasure      String         @default("g") @map("unit_of_measure") @db.VarChar(20)
-  standardPortionQty Decimal        @map("standard_portion_qty") @db.Decimal(8, 2)
-  portionStep        Decimal        @default(1.0) @map("portion_step") @db.Decimal(6, 2)
-  maxPortions        Int            @default(5) @map("max_portions")
-  extraPortionPrice  Decimal        @default(0.00) @map("extra_portion_price") @db.Decimal(8, 2)
-  calories           Decimal        @db.Decimal(6, 1)
-  proteinGrams       Decimal        @map("protein_grams") @db.Decimal(6, 1)
-  carbsGrams         Decimal        @map("carbs_grams") @db.Decimal(6, 1)
-  fatsGrams          Decimal        @map("fats_grams") @db.Decimal(6, 1)
-  fibreGrams         Decimal        @default(0.0) @map("fibre_grams") @db.Decimal(6, 1)
-  isInStock          Boolean        @default(true) @map("is_in_stock")
-  isActive           Boolean        @default(true) @map("is_active")
-  inventoryItemId    String?        @map("inventory_item_id") @db.Uuid
-  createdAt          DateTime       @default(now()) @map("created_at") @db.Timestamptz
-
-  category           ByosCategory   @relation(fields: [byosCategoryId], references: [id], onDelete: Cascade)
-  inventoryItem      InventoryItem? @relation(fields: [inventoryItemId], references: [id])
-
-  @@index([byosCategoryId])
-  @@map("byos_ingredients")
-}
 
 model Order {
-  id                   String               @id @default(uuid()) @db.Uuid
-  orderNumber          String               @unique @map("order_number") @db.VarChar(50)
-  customerId           String               @map("customer_id") @db.Uuid
-  kitchenId            String               @map("kitchen_id") @db.Uuid
-  deliveryAddressId    String               @map("delivery_address_id") @db.Uuid
-  deliverySlotId       String               @map("delivery_slot_id") @db.Uuid
-  deliveryDate         DateTime             @map("delivery_date") @db.Date
-  subtotalAmount       Decimal              @map("subtotal_amount") @db.Decimal(10, 2)
-  deliveryFee          Decimal              @default(0.00) @map("delivery_fee") @db.Decimal(10, 2)
-  discountAmount       Decimal              @default(0.00) @map("discount_amount") @db.Decimal(10, 2)
-  totalAmount          Decimal              @map("total_amount") @db.Decimal(10, 2)
-  status               OrderStatus          @default(RECEIVED)
-  paymentStatus        PaymentStatus        @default(PENDING) @map("payment_status")
-  paymentMethod        String               @default("MOCK_PAYMENT") @map("payment_method") @db.VarChar(50)
-  idempotencyKey       String?              @unique @map("idempotency_key") @db.VarChar(100)
-  kitchenNotes         String?              @map("kitchen_notes") @db.Text
-  allocatedInventoryAt DateTime?            @map("allocated_inventory_at") @db.Timestamptz
-  consumedInventoryAt  DateTime?            @map("consumed_inventory_at") @db.Timestamptz
-  createdAt            DateTime             @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt            DateTime             @updatedAt @map("updated_at") @db.Timestamptz
+  id                    String               @id @default(uuid()) @db.Uuid
+  orderNumber           String               @unique @map("order_number") @db.VarChar(50)
+  customerId            String               @map("customer_id") @db.Uuid
+  deliveryAddressId     String               @map("delivery_address_id") @db.Uuid
+  deliveryDate          DateTime?            @map("delivery_date") @db.Date
+  shippingZoneId        String?              @map("shipping_zone_id") @db.Uuid
+  subtotalAmount        Decimal              @map("subtotal_amount") @db.Decimal(10, 2)
+  deliveryFee           Decimal              @default(0.00) @map("delivery_fee") @db.Decimal(10, 2)
+  taxAmount             Decimal              @default(0.00) @map("tax_amount") @db.Decimal(10, 2)
+  discountAmount        Decimal              @default(0.00) @map("discount_amount") @db.Decimal(10, 2)
+  couponCode            String?              @map("coupon_code") @db.VarChar(50)
+  totalAmount           Decimal              @map("total_amount") @db.Decimal(10, 2)
+  status                OrderStatus          @default(RECEIVED)
+  shipmentStatus        ShipmentStatus       @default(PENDING_DISPATCH) @map("shipment_status")
+  courierName           String?              @map("courier_name") @db.VarChar(100)
+  trackingNumber        String?              @map("tracking_number") @db.VarChar(100)
+  trackingUrl           String?              @map("tracking_url") @db.VarChar(500)
+  shippedAt             DateTime?            @map("shipped_at") @db.Timestamptz
+  deliveredAt           DateTime?            @map("delivered_at") @db.Timestamptz
+  estimatedDeliveryDate DateTime?            @map("estimated_delivery_date") @db.Date
+  paymentStatus         PaymentStatus        @default(PENDING) @map("payment_status")
+  paymentMethod         String               @default("COD") @map("payment_method") @db.VarChar(50)
+  idempotencyKey        String?              @unique @map("idempotency_key") @db.VarChar(100)
+  cancellationReason    String?              @map("cancellation_reason") @db.Text
+  cancelledAt           DateTime?            @map("cancelled_at") @db.Timestamptz
+  returnStatus          ReturnStatus         @default(NONE) @map("return_status")
+  returnReason          String?              @map("return_reason") @db.Text
+  returnRequestedAt     DateTime?            @map("return_requested_at") @db.Timestamptz
+  returnResolvedAt      DateTime?            @map("return_resolved_at") @db.Timestamptz
+  allocatedInventoryAt  DateTime?            @map("allocated_inventory_at") @db.Timestamptz
+  consumedInventoryAt   DateTime?            @map("consumed_inventory_at") @db.Timestamptz
+  createdAt             DateTime             @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt             DateTime             @updatedAt @map("updated_at") @db.Timestamptz
 
-  customer             Customer             @relation(fields: [customerId], references: [id])
-  kitchen              Kitchen              @relation(fields: [kitchenId], references: [id])
-  deliveryAddress      CustomerAddress      @relation(fields: [deliveryAddressId], references: [id])
-  deliverySlot         DeliverySlot         @relation(fields: [deliverySlotId], references: [id])
-  kitchenBatchId       String?              @map("kitchen_batch_id") @db.Uuid
-  kitchenBatch         KitchenPreparationBatch? @relation(fields: [kitchenBatchId], references: [id])
-  items                OrderItem[]
-  deliveryAssignments  DeliveryAssignment[]
+  customer              Customer             @relation(fields: [customerId], references: [id])
+  deliveryAddress       CustomerAddress      @relation(fields: [deliveryAddressId], references: [id])
+  shippingZone          ShippingZone?        @relation(fields: [shippingZoneId], references: [id])
+  items                 OrderItem[]
 
   @@index([customerId])
-  @@index([kitchenId])
-  @@index([kitchenBatchId])
+  @@index([shippingZoneId])
   @@index([createdAt])
   @@index([deliveryDate])
   @@index([status])
   @@map("orders")
+}
+
+model ShippingZone {
+  id                    String   @id @default(uuid()) @db.Uuid
+  code                  String   @unique @db.VarChar(50)
+  name                  String   @db.VarChar(100)
+  pincodePrefixes       String[] @default([]) @map("pincode_prefixes")
+  states                String[] @default([])
+  shippingFee           Decimal  @default(49.00) @map("shipping_fee") @db.Decimal(10, 2)
+  freeShippingThreshold Decimal  @default(499.00) @map("free_shipping_threshold") @db.Decimal(10, 2)
+  estimatedDaysMin      Int      @default(2) @map("estimated_days_min")
+  estimatedDaysMax      Int      @default(5) @map("estimated_days_max")
+  isDefault             Boolean  @default(false) @map("is_default")
+  isActive              Boolean  @default(true) @map("is_active")
+  createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt             DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  orders Order[]
+
+  @@map("shipping_zones")
+}
+
+model Coupon {
+  id                String             @id @default(uuid()) @db.Uuid
+  code              String             @unique @db.VarChar(50)
+  description       String?            @db.VarChar(255)
+  discountType      CouponDiscountType @map("discount_type")
+  discountValue     Decimal            @map("discount_value") @db.Decimal(10, 2)
+  minOrderAmount    Decimal            @default(0.00) @map("min_order_amount") @db.Decimal(10, 2)
+  maxDiscountAmount Decimal?           @map("max_discount_amount") @db.Decimal(10, 2)
+  usageLimit        Int?               @map("usage_limit")
+  usedCount         Int                @default(0) @map("used_count")
+  startsAt          DateTime?          @map("starts_at") @db.Timestamptz
+  expiresAt         DateTime?          @map("expires_at") @db.Timestamptz
+  isActive          Boolean            @default(true) @map("is_active")
+  createdAt         DateTime           @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime           @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("coupons")
 }
 
 model OrderItem {
@@ -447,164 +362,13 @@ model OrderItem {
   @@map("order_items")
 }
 
-model SubscriptionPlan {
-  id                  String                    @id @default(uuid()) @db.Uuid
-  code                String                    @unique @db.VarChar(50)
-  name                String                    @db.VarChar(120)
-  description         String?                   @db.Text
-  durationModel       SubscriptionDurationModel @map("duration_model")
-  totalEntitlement    Int                       @map("total_entitlement")
-  validityDays        Int                       @map("validity_days")
-  basePrice           Decimal                   @map("base_price") @db.Decimal(10, 2)
-  discountPercentage  Decimal                   @default(0.00) @map("discount_percentage") @db.Decimal(5, 2)
-  includedMealOptions Json?                     @map("included_meal_options") @db.JsonB
-  mealSelectionRules  Json?                     @map("meal_selection_rules") @db.JsonB
-  deliveryFee         Decimal                   @default(0.00) @map("delivery_fee") @db.Decimal(10, 2)
-  displayOrder        Int                       @default(0) @map("display_order")
-  isFeatured          Boolean                   @default(false) @map("is_featured")
-  terms               String?                   @db.Text
-  isActive            Boolean                   @default(true) @map("is_active")
-  createdAt           DateTime                  @default(now()) @map("created_at") @db.Timestamptz
 
-  subscriptions Subscription[]
 
-  @@map("subscription_plans")
-}
 
-model Subscription {
-  id                  String                    @id @default(uuid()) @db.Uuid
-  subscriptionNumber  String                    @unique @map("subscription_number") @db.VarChar(50)
-  customerId          String                    @map("customer_id") @db.Uuid
-  planId              String                    @map("plan_id") @db.Uuid
-  deliveryAddressId   String?                   @map("delivery_address_id") @db.Uuid
-  kitchenId           String?                   @map("kitchen_id") @db.Uuid
-  wellnessGoal        String?                   @map("wellness_goal") @db.VarChar(50)
-  durationModel       SubscriptionDurationModel @map("duration_model")
-  totalEntitlement    Int                       @map("total_entitlement")
-  consumedDeliveries  Int                       @default(0) @map("consumed_deliveries")
-  startDate           DateTime                  @map("start_date") @db.Date
-  expiryDate          DateTime                  @map("expiry_date") @db.Date
-  mealSelectionModel  MealSelectionModel        @map("meal_selection_model")
-  repeatPatternConfig Json?                     @map("repeat_pattern_config") @db.JsonB
-  status              SubscriptionStatus        @default(PENDING_PAYMENT)
-  paymentStatus       PaymentStatus             @default(PENDING) @map("payment_status")
-  paymentMethod       String?                   @map("payment_method") @db.VarChar(30)
-  prepaidAmount       Decimal                   @map("prepaid_amount") @db.Decimal(10, 2)
-  pauseCount          Int                       @default(0) @map("pause_count")
-  skipCount           Int                       @default(0) @map("skip_count")
-  createdAt           DateTime                  @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt           DateTime                  @updatedAt @map("updated_at") @db.Timestamptz
 
-  customer        Customer               @relation(fields: [customerId], references: [id])
-  plan            SubscriptionPlan       @relation(fields: [planId], references: [id])
-  deliveryAddress CustomerAddress?       @relation(fields: [deliveryAddressId], references: [id])
-  kitchen         Kitchen?               @relation(fields: [kitchenId], references: [id])
-  deliveries      SubscriptionDelivery[]
-  pauses          SubscriptionPause[]
-  skips           SubscriptionSkip[]
-  renewals        SubscriptionRenewal[]
 
-  @@index([customerId])
-  @@index([status])
-  @@map("subscriptions")
-}
 
-model SubscriptionDelivery {
-  id                  String               @id @default(uuid()) @db.Uuid
-  subscriptionId      String               @map("subscription_id") @db.Uuid
-  deliverySlotId      String               @map("delivery_slot_id") @db.Uuid
-  deliveryDate        DateTime             @map("delivery_date") @db.Date
-  status              DeliveryStatus       @default(SCHEDULED)
-  mealSnapshot          Json                     @map("meal_snapshot") @db.JsonB
-  isCutoffPassed        Boolean                  @default(false) @map("is_cutoff_passed")
-  kitchenBatchId        String?                  @map("kitchen_batch_id") @db.Uuid
-  allocatedInventoryAt  DateTime?                @map("allocated_inventory_at") @db.Timestamptz
-  consumedInventoryAt   DateTime?                @map("consumed_inventory_at") @db.Timestamptz
-  createdAt             DateTime                 @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt             DateTime                 @updatedAt @map("updated_at") @db.Timestamptz
 
-  subscription        Subscription             @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
-  deliverySlot        DeliverySlot             @relation(fields: [deliverySlotId], references: [id])
-  kitchenBatch        KitchenPreparationBatch? @relation(fields: [kitchenBatchId], references: [id])
-  deliveryAssignments DeliveryAssignment[]
-
-  @@unique([subscriptionId, deliveryDate])
-  @@index([deliveryDate])
-  @@index([kitchenBatchId])
-  @@map("subscription_deliveries")
-}
-
-model SubscriptionPause {
-  id             String       @id @default(uuid()) @db.Uuid
-  subscriptionId String       @map("subscription_id") @db.Uuid
-  startDate      DateTime     @map("start_date") @db.Date
-  endDate        DateTime     @map("end_date") @db.Date
-  pauseDays      Int          @map("pause_days")
-  reason         String?      @db.VarChar(255)
-  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz
-
-  subscription   Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
-
-  @@index([subscriptionId])
-  @@map("subscription_pauses")
-}
-
-model SubscriptionSkip {
-  id             String       @id @default(uuid()) @db.Uuid
-  subscriptionId String       @map("subscription_id") @db.Uuid
-  deliveryDate   DateTime     @map("delivery_date") @db.Date
-  reason         String?      @db.VarChar(255)
-  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz
-
-  subscription   Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
-
-  @@index([subscriptionId])
-  @@map("subscription_skips")
-}
-
-model SubscriptionRenewal {
-  id                    String       @id @default(uuid()) @db.Uuid
-  subscriptionId        String       @map("subscription_id") @db.Uuid
-  renewalNumber         String       @unique @map("renewal_number") @db.VarChar(50)
-  previousExpiryDate    DateTime     @map("previous_expiry_date") @db.Date
-  newExpiryDate         DateTime     @map("new_expiry_date") @db.Date
-  additionalEntitlement Int          @map("additional_entitlement")
-  amountPaid            Decimal      @map("amount_paid") @db.Decimal(10, 2)
-  createdAt             DateTime     @default(now()) @map("created_at") @db.Timestamptz
-
-  subscription          Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
-
-  @@index([subscriptionId])
-  @@map("subscription_renewals")
-}
-
-model SubscriptionRule {
-  id          String   @id @default(uuid()) @db.Uuid
-  ruleKey     String   @unique @map("rule_key") @db.VarChar(100)
-  ruleValue   Json     @map("rule_value") @db.JsonB
-  description String?  @db.VarChar(255)
-  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz
-
-  @@map("subscription_rules")
-}
-
-model WellnessGoalConfig {
-  id                    String   @id @default(uuid()) @db.Uuid
-  code                  String   @unique @db.VarChar(50)
-  name                  String   @db.VarChar(100)
-  tagline               String?  @db.VarChar(150)
-  description           String?  @db.Text
-  recommendedCategories Json?    @map("recommended_categories") @db.JsonB
-  targetCalories        Int?     @map("target_calories")
-  targetProtein         Decimal? @map("target_protein") @db.Decimal(5, 1)
-  targetCarbs           Decimal? @map("target_carbs") @db.Decimal(5, 1)
-  targetFats            Decimal? @map("target_fats") @db.Decimal(5, 1)
-  displayOrder          Int      @default(0) @map("display_order")
-  isActive              Boolean  @default(true) @map("is_active")
-  createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz
-
-  @@map("wellness_goals")
-}
 
 model UiVisibilityConfig {
   id                String          @id @default(uuid()) @db.Uuid
@@ -655,7 +419,6 @@ model AdminUser {
   visibilityUpdates      UiVisibilityConfig[]
   customerStatusUpdates  Customer[]             @relation("CustomerStatusUpdater")
   approvedPurchaseOrders PurchaseOrder[]        @relation("PoApprover")
-  deliveryAssignments    DeliveryAssignment[]
   inventoryMovements     InventoryMovement[]
 
   @@map("admin_users")
@@ -730,26 +493,6 @@ model PlatformSetting {
 // DAY 4 OPERATIONAL MODELS
 // -------------------------------------------------------------
 
-model KitchenPreparationBatch {
-  id             String      @id @default(uuid()) @db.Uuid
-  kitchenId      String      @map("kitchen_id") @db.Uuid
-  deliverySlotId String      @map("delivery_slot_id") @db.Uuid
-  batchDate      DateTime    @map("batch_date") @db.Date
-  status         BatchStatus @default(PLANNED)
-  totalPortions  Int         @map("total_portions")
-  summaryJson    Json        @map("summary_json") @db.JsonB
-  notes          String?     @db.Text
-  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt      DateTime    @updatedAt @map("updated_at") @db.Timestamptz
-
-  kitchen                Kitchen                @relation(fields: [kitchenId], references: [id])
-  deliverySlot           DeliverySlot           @relation(fields: [deliverySlotId], references: [id])
-  orders                 Order[]
-  subscriptionDeliveries SubscriptionDelivery[]
-
-  @@unique([kitchenId, deliverySlotId, batchDate])
-  @@map("kitchen_preparation_batches")
-}
 
 model InventoryItem {
   id                  String   @id @default(uuid()) @db.Uuid
@@ -774,7 +517,6 @@ model InventoryItem {
   movements          InventoryMovement[]
   recipeIngredients  ProductRecipeIngredient[]
   purchaseOrderItems PurchaseOrderItem[]
-  byosIngredients    ByosIngredient[]
 
   @@index([division])
   @@map("inventory_items")
@@ -898,46 +640,7 @@ model PurchaseOrderItem {
   @@map("purchase_order_items")
 }
 
-model DeliveryPersonnel {
-  id                     String   @id @default(uuid()) @db.Uuid
-  agentId                String   @unique @map("agent_id") @db.VarChar(50)
-  name                   String   @db.VarChar(100)
-  phone                  String   @db.VarChar(20)
-  vehicleType            String?  @map("vehicle_type") @db.VarChar(30)
-  isActive               Boolean  @default(true) @map("is_active")
-  currentDeliveriesCount Int      @default(0) @map("current_deliveries_count")
-  createdAt              DateTime @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt              DateTime @updatedAt @map("updated_at") @db.Timestamptz
 
-  assignments DeliveryAssignment[]
-
-  @@map("delivery_personnel")
-}
-
-model DeliveryAssignment {
-  id                     String                   @id @default(uuid()) @db.Uuid
-  orderId                String?                  @map("order_id") @db.Uuid
-  subscriptionDeliveryId String?                  @map("subscription_delivery_id") @db.Uuid
-  deliveryPersonnelId    String                   @map("delivery_personnel_id") @db.Uuid
-  assignedById           String                   @map("assigned_by_id") @db.Uuid
-  status                 DeliveryAssignmentStatus @default(ASSIGNED)
-  assignedAt             DateTime                 @default(now()) @map("assigned_at") @db.Timestamptz
-  pickedUpAt             DateTime?                @map("picked_up_at") @db.Timestamptz
-  deliveredAt            DateTime?                @map("delivered_at") @db.Timestamptz
-  failedAt               DateTime?                @map("failed_at") @db.Timestamptz
-  failureReason          String?                  @map("failure_reason") @db.Text
-  deliveryNotes          String?                  @map("delivery_notes") @db.Text
-
-  order                Order?                @relation(fields: [orderId], references: [id])
-  subscriptionDelivery SubscriptionDelivery? @relation(fields: [subscriptionDeliveryId], references: [id])
-  deliveryPersonnel    DeliveryPersonnel     @relation(fields: [deliveryPersonnelId], references: [id])
-  assignedBy           AdminUser             @relation(fields: [assignedById], references: [id])
-
-  @@index([deliveryPersonnelId])
-  @@index([orderId])
-  @@index([subscriptionDeliveryId])
-  @@map("delivery_assignments")
-}
 
 model NotificationTemplate {
   id            String   @id @default(uuid()) @db.Uuid

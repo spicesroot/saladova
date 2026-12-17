@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:saladova_design_system/saladova_design_system.dart';
 import '../models/catalog_item.dart';
 import '../screens/product_detail_sheet.dart';
-import '../screens/product_customization_sheet.dart';
 
 /// Layout variants for the Hot Picks product card:
 /// - [carousel]: Used on the homepage (fixed width 272, top image, vertical content).
@@ -44,19 +43,13 @@ class HotPicksProductCard extends StatelessWidget {
   void _handleOpenDetail(BuildContext context) {
     if (onOpenDetail != null) {
       onOpenDetail!(product);
-    } else if (product.isCustomizable) {
-      showProductCustomizationSheet(context, product, onAddToCart);
     } else {
       showProductDetailSheet(context, product, onAddToCart);
     }
   }
 
   void _handleAdd(BuildContext context) {
-    if (product.isCustomizable) {
-      showProductCustomizationSheet(context, product, onAddToCart);
-    } else {
-      onAddToCart?.call(product, 1);
-    }
+    onAddToCart?.call(product, 1);
   }
 
   void _handleOpenBreakdown(BuildContext context) {
@@ -618,10 +611,6 @@ class HotPicksProductCard extends StatelessWidget {
     CatalogProduct product,
     Function(CatalogProduct, int)? onAddToCart,
   ) {
-    if (product.isCustomizable) {
-      showProductCustomizationSheet(context, product, onAddToCart);
-      return;
-    }
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,

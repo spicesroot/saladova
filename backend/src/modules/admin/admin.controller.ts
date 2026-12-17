@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Patch, Body, Param, Query, UseGuards, Req } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Delete, Body, Param, Query, UseGuards, Req } from '@nestjs/common';
 import { AdminService } from './admin.service';
 import {
   UpdateOrderStatusDto,
@@ -27,16 +27,6 @@ export class AdminController {
     return this.adminService.getDashboardSummary(isOwnerAdmin);
   }
 
-  @Get('kitchen/manifest')
-  @Roles('Owner/Admin', 'Staff')
-  async getKitchenManifest(
-    @Query('date') dateStr: string,
-    @Query('slotId') slotId?: string,
-  ) {
-    const targetDate = dateStr || new Date().toISOString().split('T')[0];
-    return this.adminService.getKitchenManifest(targetDate, slotId);
-  }
-
   // -------------------------------------------------------------
   // ORDERS MANAGEMENT
   // -------------------------------------------------------------
@@ -62,6 +52,91 @@ export class AdminController {
   ) {
     const adminUserId = req.adminUser.sub;
     return this.adminService.updateOrderStatus(orderId, dto, adminUserId);
+  }
+
+  @Patch('orders/:id/shipment')
+  @Roles('Owner/Admin', 'Staff')
+  async updateOrderShipment(
+    @Param('id') orderId: string,
+    @Body() body: {
+      courierName?: string;
+      trackingNumber?: string;
+      trackingUrl?: string;
+      shipmentStatus?: string;
+      estimatedDeliveryDate?: string;
+    },
+    @Req() req: any,
+  ) {
+    const adminUserId = req.adminUser.sub;
+    return this.adminService.updateOrderShipment(orderId, body, adminUserId);
+  }
+
+  @Patch('orders/:id/return')
+  @Roles('Owner/Admin', 'Staff')
+  async resolveOrderReturn(
+    @Param('id') orderId: string,
+    @Body() body: {
+      returnStatus: string;
+      restockItems?: boolean;
+      notes?: string;
+    },
+    @Req() req: any,
+  ) {
+    const adminUserId = req.adminUser.sub;
+    return this.adminService.resolveOrderReturn(orderId, body, adminUserId);
+  }
+
+  // -------------------------------------------------------------
+  // COUPONS & SHIPPING ZONES MANAGEMENT (Owner/Admin ONLY)
+  // -------------------------------------------------------------
+
+  @Get('coupons')
+  @Roles('Owner/Admin')
+  async getCoupons() {
+    const data = await this.adminService.getCoupons();
+    return { success: true, data };
+  }
+
+  @Post('coupons')
+  @Roles('Owner/Admin')
+  async createCoupon(@Body() body: any, @Req() req: any) {
+    const data = await this.adminService.createCoupon(body, req.adminUser.sub);
+    return { success: true, message: 'Coupon created.', data };
+  }
+
+  @Patch('coupons/:id')
+  @Roles('Owner/Admin')
+  async updateCoupon(@Param('id') id: string, @Body() body: any, @Req() req: any) {
+    const data = await this.adminService.updateCoupon(id, body, req.adminUser.sub);
+    return { success: true, message: 'Coupon updated.', data };
+  }
+
+  @Delete('coupons/:id')
+  @Roles('Owner/Admin')
+  async deleteCoupon(@Param('id') id: string, @Req() req: any) {
+    await this.adminService.deleteCoupon(id, req.adminUser.sub);
+    return { success: true, message: 'Coupon deleted.' };
+  }
+
+  @Get('shipping-zones')
+  @Roles('Owner/Admin', 'Staff')
+  async getShippingZones() {
+    const data = await this.adminService.getShippingZones();
+    return { success: true, data };
+  }
+
+  @Post('shipping-zones')
+  @Roles('Owner/Admin')
+  async createShippingZone(@Body() body: any) {
+    const data = await this.adminService.createShippingZone(body);
+    return { success: true, message: 'Shipping zone created.', data };
+  }
+
+  @Patch('shipping-zones/:id')
+  @Roles('Owner/Admin')
+  async updateShippingZone(@Param('id') id: string, @Body() body: any) {
+    const data = await this.adminService.updateShippingZone(id, body);
+    return { success: true, message: 'Shipping zone updated.', data };
   }
 
   // -------------------------------------------------------------

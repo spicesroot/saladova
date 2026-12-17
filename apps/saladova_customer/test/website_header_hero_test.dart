@@ -106,15 +106,15 @@ void main() {
       expect(find.text('Order Salads'), findsOneWidget);
 
       if (size.width >= 640) {
-        await tester.tap(find.byTooltip('Next slide'));
+        await tester.tap(find.byIcon(Icons.arrow_forward_rounded).last);
         await tester.pumpAndSettle();
         expect(find.text('HYDRO-FRESH\nGREENS.'), findsOneWidget);
 
-        await tester.tap(find.byTooltip('Next slide'));
+        await tester.tap(find.byIcon(Icons.arrow_forward_rounded).last);
         await tester.pumpAndSettle();
         expect(find.text('COLD-PRESSED\n& CLEAN.'), findsOneWidget);
 
-        await tester.tap(find.byTooltip('Next slide'));
+        await tester.tap(find.byIcon(Icons.arrow_forward_rounded).last);
         await tester.pumpAndSettle();
         expect(find.text('100% PURE &\nARTISANAL.'), findsOneWidget);
 

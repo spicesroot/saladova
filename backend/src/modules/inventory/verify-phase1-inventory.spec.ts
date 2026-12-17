@@ -245,14 +245,34 @@ async function runTests() {
       allocatedInventoryAt: null,
       consumedInventoryAt: null,
       items: [
-        // BYOS item using ingredient_library ID
+        // Product with active recipe using g -> kg unit conversion
         {
           id: 'oi-1',
           quantity: 2,
-          product: null,
-          customConfiguration: {
-            selections: [{ ingredientId: 'lib-quinoa', portions: 1 }],
+          product: {
+            id: 'prod-recipe-1',
+            sku: 'PROD-QUINOA-PACK',
+            name: 'Quinoa Pack',
+            productType: 'HEALTHY_BOWL',
+            recipes: [
+              {
+                isActive: true,
+                ingredients: [
+                  {
+                    inventoryItemId: '11111111-1111-1111-1111-111111111111',
+                    quantityPerPortion: 250,
+                    unitOfMeasure: 'g',
+                    inventoryItem: {
+                      id: '11111111-1111-1111-1111-111111111111',
+                      name: 'Quinoa Base',
+                      unitOfMeasure: 'kg',
+                    },
+                  },
+                ],
+              },
+            ],
           },
+          customConfiguration: null,
         },
         // Spices Roots finished product
         {

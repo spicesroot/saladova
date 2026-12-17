@@ -1,7 +1,8 @@
-import { Injectable, BadRequestException, NotFoundException, ForbiddenException } from '@nestjs/common';
+import { Injectable, BadRequestException, NotFoundException, ForbiddenException, Optional } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { DeliveryService } from '../delivery/delivery.service';
-import { ByosService } from '../byos/byos.service';
+import { InventoryService } from '../inventory/inventory.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { validateAndPriceOrderConfiguration } from '../catalog/product-configuration.util';
 import { CreateOrderDto } from './orders.dto';
 
@@ -12,7 +13,8 @@ export class OrdersService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly deliveryService: DeliveryService,
-    private readonly byosService: ByosService,
+    private readonly inventoryService: InventoryService,
+    @Optional() private readonly notificationsService?: NotificationsService,
   ) {}
 
   async getOrCreateCustomerByPhone(phone: string, name?: string): Promise<string> {
@@ -24,54 +26,16 @@ export class OrdersService {
       customer = await this.prisma.customer.create({
         data: {
           phone: cleanPhone,
-          fullName: name || 'Valued Saladova Customer',
-          wellnessGoal: 'EVERYDAY_WELLNESS',
+          fullName: name || 'Valued Customer',
         },
       });
-    } else if (name && (!customer.fullName || customer.fullName === 'Valued Saladova Customer')) {
+    } else if (name && (!customer.fullName || customer.fullName === 'Valued Customer' || customer.fullName === 'Valued Saladova Customer')) {
       await this.prisma.customer.update({
         where: { id: customer.id },
         data: { fullName: name },
       });
     }
     return customer.id;
-  }
-
-  isCutoffPassedForSlot(
-    deliveryDateStr: string,
-    slot: { cutoffHour?: number | null; cutoffMinute?: number | null; cutoffSameDay?: boolean | null },
-  ): { isPassed: boolean; cutoffTimeStr: string } {
-    const dateOnly = deliveryDateStr.split('T')[0];
-    const [yStr, mStr, dStr] = dateOnly.split('-');
-    const year = parseInt(yStr, 10);
-    const month = parseInt(mStr, 10);
-    const day = parseInt(dStr, 10);
-
-    const targetDate = new Date(Date.UTC(year, month - 1, day));
-    const isSameDay = slot.cutoffSameDay === true;
-
-    const cutoffDate = new Date(targetDate);
-    if (!isSameDay) {
-      cutoffDate.setUTCDate(cutoffDate.getUTCDate() - 1);
-    }
-
-    const cYear = cutoffDate.getUTCFullYear();
-    const cMonth = String(cutoffDate.getUTCMonth() + 1).padStart(2, '0');
-    const cDay = String(cutoffDate.getUTCDate()).padStart(2, '0');
-
-    const cutoffH = String(slot.cutoffHour ?? 20).padStart(2, '0');
-    const cutoffM = String(slot.cutoffMinute ?? 0).padStart(2, '0');
-
-    const cutoffIsoIST = `${cYear}-${cMonth}-${cDay}T${cutoffH}:${cutoffM}:00+05:30`;
-    const cutoffTimestamp = new Date(cutoffIsoIST).getTime();
-    const currentTimestamp = Date.now();
-
-    const isPassed = currentTimestamp > cutoffTimestamp;
-    const cutoffDesc = isSameDay
-      ? `${cutoffH}:${cutoffM} IST same day`
-      : `${cutoffH}:${cutoffM} IST previous day`;
-
-    return { isPassed, cutoffTimeStr: cutoffDesc };
   }
 
   async createOrder(customerId: string, dto: CreateOrderDto) {
@@ -81,7 +45,7 @@ export class OrdersService {
     });
     if (customer && (customer.status === 'BLOCKED' || customer.status === 'SUSPENDED')) {
       throw new ForbiddenException(
-        `Customer account is ${customer.status}: ${customer.statusReason || 'Please contact SALADOVA support.'}`,
+        `Customer account is ${customer.status}: ${customer.statusReason || 'Please contact customer support.'}`,
       );
     }
 
@@ -89,7 +53,7 @@ export class OrdersService {
     if (dto.idempotencyKey) {
       const existing = await this.prisma.order.findUnique({
         where: { idempotencyKey: dto.idempotencyKey },
-        include: { items: true, deliveryAddress: true, deliverySlot: true, kitchen: true },
+        include: { items: true, deliveryAddress: true, shippingZone: true },
       });
       if (existing) {
         return {
@@ -101,105 +65,45 @@ export class OrdersService {
       }
     }
 
-    // 2. Validate Address & 5km Kitchen Geofence
+    // 2. Validate Shipping Address
     let address = null;
     if (dto.deliveryAddressId) {
       address = await this.prisma.customerAddress.findUnique({
         where: { id: dto.deliveryAddressId },
       });
       if (!address || address.customerId !== customerId) {
-        throw new BadRequestException('Invalid delivery address selected.');
+        throw new BadRequestException('Invalid shipping address selected.');
       }
     } else if (dto.customerAddress) {
-      // Find or create address for customer
-      const lat = dto.latitude ? String(dto.latitude) : '13.0298';
-      const lng = dto.longitude ? String(dto.longitude) : '77.6599';
+      const cleanPin = (dto.pincode ?? '').trim();
+      if (!cleanPin) {
+        throw new BadRequestException('Pincode is required for shipping.');
+      }
       address = await this.prisma.customerAddress.create({
         data: {
           customerId,
-          label: 'DELIVERY',
-          flatHouse: dto.customerAddress,
-          streetLandmark: 'Horamavu Service Corridor',
-          postalCode: dto.pincode || '560043',
-          latitude: lat,
-          longitude: lng,
-          contactPhone: dto.customerPhone || '9876543210',
+          label: 'SHIPPING',
+          flatHouse: dto.customerAddress.trim(),
+          streetLandmark: dto.deliveryInstructions?.trim() || 'Standard Shipping',
+          postalCode: cleanPin,
+          latitude: dto.latitude ? String(dto.latitude) : '0',
+          longitude: dto.longitude ? String(dto.longitude) : '0',
+          contactPhone: dto.customerPhone || customer?.phone || '',
           isDefault: true,
         },
       });
     }
 
     if (!address) {
-      throw new BadRequestException('A valid delivery address is required.');
+      throw new BadRequestException('A valid shipping address is required.');
     }
 
-    const eligibility = await this.deliveryService.validateEligibility({
-      latitude: Number(address.latitude),
-      longitude: Number(address.longitude),
-    });
-    if (!eligibility.isEligible || !eligibility.kitchen) {
-      throw new BadRequestException(eligibility.message);
+    // 3. Fetch Products & Calculate Line Items with Immutable Snapshots
+    if (!dto.items || dto.items.length === 0) {
+      throw new BadRequestException('Order must contain at least one item.');
     }
-    const kitchenId = eligibility.kitchen.id;
-
-    // 3. Validate Delivery Preference (DELIVER_NOW vs SCHEDULED), Slot, Cutoff & Capacity
-    const deliveryPreference = dto.deliveryPreference === 'DELIVER_NOW' ? 'DELIVER_NOW' : 'SCHEDULED';
-    let slot = null;
-    let targetDateStr = dto.deliveryDate ? dto.deliveryDate.split('T')[0] : '';
-
-    if (deliveryPreference === 'DELIVER_NOW') {
-      const options = await this.deliveryService.getOrderDeliveryOptions();
-      if (!options.deliverNow.isAvailable || !options.deliverNow.earliestSlot) {
-        throw new BadRequestException(
-          options.deliverNow.reason || 'Immediate delivery is currently unavailable. Please schedule delivery.',
-        );
-      }
-      targetDateStr = options.deliverNow.deliveryDate;
-      slot = await this.prisma.deliverySlot.findUnique({
-        where: { id: options.deliverNow.earliestSlot.id },
-      });
-    } else {
-      if (!targetDateStr) {
-        targetDateStr = new Date(Date.now() + 5.5 * 60 * 60 * 1000).toISOString().split('T')[0];
-      }
-      if (dto.deliverySlotId) {
-        slot = await this.prisma.deliverySlot.findUnique({
-          where: { id: dto.deliverySlotId },
-        });
-      } else {
-        slot = await this.prisma.deliverySlot.findFirst({
-          where: { kitchenId, isActive: true },
-          orderBy: { startTime: 'asc' },
-        });
-      }
-    }
-
-    if (!slot || !slot.isActive || slot.kitchenId !== kitchenId) {
-      throw new BadRequestException('Selected delivery slot is invalid for this kitchen.');
-    }
-
-    const cutoffCheck = this.isCutoffPassedForSlot(targetDateStr, slot);
-    if (cutoffCheck.isPassed) {
-      throw new BadRequestException(
-        `Selected delivery slot cutoff has passed at ${cutoffCheck.cutoffTimeStr} (Asia/Kolkata). Please choose an upcoming slot.`,
-      );
-    }
-
-    const targetDate = new Date(targetDateStr);
-    const existingCount = await this.prisma.order.count({
-      where: {
-        deliverySlotId: slot.id,
-        deliveryDate: targetDate,
-        status: { not: 'CANCELLED' },
-      },
-    });
-    if (existingCount >= slot.maxOrdersCapacity) {
-      throw new BadRequestException('Selected delivery slot has reached full capacity. Please choose another slot.');
-    }
-
-    // 4. Fetch Products & Calculate Line Items with Immutable Snapshots
     let subtotal = 0;
-    const orderItemsData = [];
+    const orderItemsData: Array<Record<string, any>> = [];
 
     for (const item of dto.items) {
       let prod = null;
@@ -237,57 +141,14 @@ export class OrdersService {
         });
       }
 
-      let unitPrice = 0;
-      let unitSnapshot = 'portion';
-      let itemNameSnapshot = item.name || 'Artisanal Bowl';
-      let productId: string | null = null;
-      let customConfigurationSnapshot: any = item.customConfiguration ?? null;
-
       const rawConfig = item.customConfiguration;
-      const isByosItem =
-        rawConfig &&
-        typeof rawConfig === 'object' &&
-        (rawConfig.type === 'BYOS' || Array.isArray(rawConfig.selections));
+      let unitPrice = 0;
+      let unitSnapshot = 'bottle';
+      let itemNameSnapshot = item.name || 'Natural Product';
+      let productId: string | null = null;
+      let customConfigurationSnapshot: any = rawConfig ?? null;
 
-      if (isByosItem) {
-        const rawSelections = Array.isArray(rawConfig.selections)
-          ? rawConfig.selections
-          : [];
-        if (rawSelections.length === 0) {
-          throw new BadRequestException(
-            'Custom BYOS salad must include ingredient selections.',
-          );
-        }
-        const normalizedSelections = rawSelections.map((s: any) => ({
-          ingredientId: String(s.ingredientId ?? ''),
-          portions: Number(s.portions ?? 1),
-        }));
-        const calc = await this.byosService.calculateCustomSalad({
-          selections: normalizedSelections,
-        });
-
-        unitPrice = Number(calc.data.totalPrice);
-        unitSnapshot = 'bowl';
-        const customName =
-          typeof rawConfig.saladName === 'string' &&
-          rawConfig.saladName.trim().length > 0
-            ? rawConfig.saladName.trim()
-            : null;
-        itemNameSnapshot = customName || item.name || 'Custom Build Your Own Salad';
-        productId = null;
-
-        customConfigurationSnapshot = {
-          type: 'BYOS',
-          saladName: itemNameSnapshot,
-          baseSaladPrice: calc.data.baseSaladPrice,
-          extraIngredientsPrice: calc.data.extraIngredientsPrice,
-          unitPrice,
-          totalWeightGrams: calc.data.totalWeightGrams,
-          nutrition: calc.data.nutrition,
-          selections: normalizedSelections,
-          itemizedSummary: calc.data.itemizedSummary,
-        };
-      } else if (prod) {
+      if (prod) {
         productId = prod.id;
         itemNameSnapshot = prod.name;
         unitSnapshot = prod.unitOfMeasure;
@@ -375,129 +236,318 @@ export class OrdersService {
       });
     }
 
-    // 5. Configurable Delivery Fee from centralized DeliveryConfig (Admin-ready)
-    const deliveryConfig = await this.deliveryService.getDeliveryConfig();
-    const freeThreshold = deliveryConfig.freeDeliveryThreshold;
-    const baseFee = deliveryConfig.deliveryChargeAmount;
-    const deliveryFee = subtotal >= freeThreshold ? 0.0 : baseFee;
+    // 4. Standard Courier Shipping Quote from ShippingZone / DeliveryConfig
+    const shippingQuote = await this.deliveryService.calculateShippingQuote({
+      pincode: address.postalCode,
+      subtotal,
+    });
+    const deliveryFee = shippingQuote.shippingFee;
 
-    // 5.1 Server-Side Coupon Validation & Discount Calculation
+    // 5. Server-Side DB Coupon Validation & Discount Calculation
     let discountAmount = 0.0;
-    if (dto.couponCode) {
+    let appliedCouponId: string | null = null;
+    let appliedCouponCode: string | null = null;
+    let appliedCouponUsageLimit: number | null = null;
+    if (dto.couponCode && dto.couponCode.trim()) {
       const couponCheck = await this.validateCoupon({
         code: dto.couponCode,
         subtotal,
       });
-      if (couponCheck.isValid) {
-        discountAmount = couponCheck.discountAmount;
+      if (!couponCheck.isValid) {
+        throw new BadRequestException(couponCheck.message);
+      }
+      discountAmount = couponCheck.discountAmount;
+      appliedCouponId = (couponCheck as any).couponId ?? null;
+      appliedCouponCode = couponCheck.code;
+      appliedCouponUsageLimit = (couponCheck as any).usageLimit ?? null;
+    }
+
+    const taxAmount = 0.0;
+    const totalAmount = parseFloat(
+      Math.max(0, subtotal - discountAmount + deliveryFee + taxAmount).toFixed(2),
+    );
+    const orderNumber = `ORD-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`;
+
+    // 6. Modular Gateway-Independent Payment Flow (Gateway deferred -> COD or PAYMENT_PENDING)
+    const paymentMethod = dto.paymentMethod ? dto.paymentMethod.toUpperCase() : 'COD';
+    const paymentStatus = 'PENDING';
+
+    const estimatedDeliveryDate = new Date();
+    estimatedDeliveryDate.setDate(
+      estimatedDeliveryDate.getDate() + (shippingQuote.estimatedDaysMax || 5),
+    );
+
+    // 7. Create Order + Reserve Inventory atomically (Overselling Protection)
+    const order = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.order.create({
+        data: {
+          orderNumber,
+          customerId,
+          deliveryAddressId: address.id,
+          shippingZoneId: shippingQuote.shippingZoneId,
+          estimatedDeliveryDate,
+          subtotalAmount: subtotal,
+          deliveryFee,
+          taxAmount,
+          discountAmount,
+          couponCode: appliedCouponCode,
+          totalAmount,
+          status: 'RECEIVED',
+          shipmentStatus: 'PENDING_DISPATCH',
+          paymentStatus,
+          paymentMethod,
+          idempotencyKey: dto.idempotencyKey ?? null,
+          items: {
+            create: orderItemsData as any,
+          },
+        },
+        include: {
+          items: true,
+          deliveryAddress: true,
+          shippingZone: true,
+        },
+      });
+
+      if (appliedCouponId) {
+        const couponUpdate = await tx.coupon.updateMany({
+          where: {
+            id: appliedCouponId,
+            isActive: true,
+            ...(appliedCouponUsageLimit !== null
+              ? { usedCount: { lt: appliedCouponUsageLimit } }
+              : {}),
+          },
+          data: { usedCount: { increment: 1 } },
+        });
+        if (couponUpdate.count === 0) {
+          throw new BadRequestException(
+            `Coupon '${appliedCouponCode}' has reached its maximum usage limit.`,
+          );
+        }
+      }
+
+      // Immediately reserve inventory at checkout to prevent overselling
+      await this.inventoryService.reserveOrderInventory(created.id, undefined, tx);
+
+      return created;
+    });
+
+    if (this.notificationsService) {
+      try {
+        await this.notificationsService.dispatchNotification(
+          'ORDER_RECEIVED',
+          {
+            orderNumber: order.orderNumber,
+            totalAmount: Number(order.totalAmount),
+            status: order.status,
+            customerPhone: customer?.phone,
+            customerEmail: customer?.email,
+          },
+          customerId,
+          customer?.phone,
+          customer?.email ?? undefined,
+        );
+      } catch {
+        // Non-blocking notification failure
       }
     }
 
-    const totalAmount = parseFloat((subtotal - discountAmount + deliveryFee).toFixed(2));
-    const orderNumber = `SLD-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`;
-
-    // 5.2 Payment Safety Enforced: Unpaid orders are PENDING, NEVER marked as PAID
-    const paymentMethod = dto.paymentMethod ? dto.paymentMethod.toUpperCase() : 'UPI';
-    const paymentStatus = 'PENDING';
-
-    // 6. Create Order atomically with immutable snapshots
-    const order = await this.prisma.order.create({
-      data: {
-        orderNumber,
-        customerId,
-        kitchenId,
-        deliveryAddressId: address.id,
-        deliverySlotId: slot.id,
-        deliveryDate: targetDate,
-        subtotalAmount: subtotal,
-        deliveryFee,
-        discountAmount,
-        totalAmount,
-        status: 'RECEIVED',
-        paymentStatus,
-        paymentMethod,
-        idempotencyKey: dto.idempotencyKey ?? null,
-        kitchenNotes: `[${deliveryPreference}]${dto.deliveryInstructions ? ` ${dto.deliveryInstructions.trim()}` : ''}`,
-        items: {
-          create: orderItemsData,
-        },
-      },
-      include: {
-        items: true,
-        deliveryAddress: true,
-        deliverySlot: true,
-        kitchen: true,
-      },
-    });
-
     return {
       success: true,
-      message: 'Order created successfully and queued for kitchen harvest dispatch.',
+      message: 'Order placed successfully.',
       order,
     };
   }
 
   async validateCoupon(dto: { code: string; subtotal: number }) {
     const normalizedCode = dto.code.trim().toUpperCase();
+    const coupon = await this.prisma.coupon.findUnique({
+      where: { code: normalizedCode },
+    });
 
-    // Standard promotion configuration (in production, sourced from DB promotion registry)
-    const validPromotions: Record<string, { type: 'PERCENTAGE' | 'FLAT'; value: number; minOrder: number; maxDiscount: number; description: string }> = {
-      'FRESHBOLD': {
-        type: 'PERCENTAGE',
-        value: 10,
-        minOrder: 250.0,
-        maxDiscount: 100.0,
-        description: '10% Welcome Discount on Fresh Salads',
-      },
-      'ORGANIC50': {
-        type: 'FLAT',
-        value: 50.0,
-        minOrder: 350.0,
-        maxDiscount: 50.0,
-        description: 'Flat ₹50 off on orders above ₹350',
-      },
-    };
-
-    const promo = validPromotions[normalizedCode];
-    if (!promo) {
+    if (!coupon || !coupon.isActive) {
       return {
         isValid: false,
-        code: dto.code,
+        code: normalizedCode,
         discountAmount: 0.0,
         payableAmount: dto.subtotal,
-        message: 'Invalid or unrecognized coupon code.',
+        message: 'Invalid or inactive coupon code.',
       };
     }
 
-    if (dto.subtotal < promo.minOrder) {
+    const now = new Date();
+    if (coupon.startsAt && now < coupon.startsAt) {
       return {
         isValid: false,
-        code: dto.code,
+        code: normalizedCode,
         discountAmount: 0.0,
         payableAmount: dto.subtotal,
-        message: `Coupon '${dto.code}' requires a minimum order value of ₹${promo.minOrder.toFixed(0)}.`,
+        message: `Coupon '${normalizedCode}' is not active yet.`,
+      };
+    }
+    if (coupon.expiresAt && now > coupon.expiresAt) {
+      return {
+        isValid: false,
+        code: normalizedCode,
+        discountAmount: 0.0,
+        payableAmount: dto.subtotal,
+        message: `Coupon '${normalizedCode}' has expired.`,
+      };
+    }
+    if (coupon.usageLimit !== null && coupon.usedCount >= coupon.usageLimit) {
+      return {
+        isValid: false,
+        code: normalizedCode,
+        discountAmount: 0.0,
+        payableAmount: dto.subtotal,
+        message: `Coupon '${normalizedCode}' has reached its maximum usage limit.`,
       };
     }
 
+    const minOrder = Number(coupon.minOrderAmount);
+    if (dto.subtotal < minOrder) {
+      return {
+        isValid: false,
+        code: normalizedCode,
+        discountAmount: 0.0,
+        payableAmount: dto.subtotal,
+        message: `Coupon '${normalizedCode}' requires a minimum order value of ₹${minOrder.toFixed(0)}.`,
+      };
+    }
+
+    const value = Number(coupon.discountValue);
     let discount = 0.0;
-    if (promo.type === 'PERCENTAGE') {
-      discount = Math.min((dto.subtotal * promo.value) / 100, promo.maxDiscount);
+    if (coupon.discountType === 'PERCENTAGE') {
+      const cap =
+        coupon.maxDiscountAmount !== null
+          ? Number(coupon.maxDiscountAmount)
+          : Infinity;
+      discount = Math.min((dto.subtotal * value) / 100, cap);
     } else {
-      discount = Math.min(promo.value, dto.subtotal);
+      discount = Math.min(value, dto.subtotal);
     }
 
     discount = parseFloat(discount.toFixed(2));
-    const payable = parseFloat((dto.subtotal - discount).toFixed(2));
+    const payable = parseFloat(Math.max(0, dto.subtotal - discount).toFixed(2));
 
     return {
       isValid: true,
+      couponId: coupon.id,
+      usageLimit: coupon.usageLimit,
       code: normalizedCode,
-      discountType: promo.type,
-      discountValue: promo.value,
+      discountType: coupon.discountType,
+      discountValue: value,
       discountAmount: discount,
       payableAmount: payable,
-      message: `${promo.description} applied! Saved ₹${discount.toFixed(2)}.`,
+      message: `${coupon.description || `Coupon ${normalizedCode}`} applied! Saved ₹${discount.toFixed(2)}.`,
     };
+  }
+
+  async cancelCustomerOrder(orderId: string, customerId: string, reason?: string) {
+    const order = await this.prisma.order.findUnique({
+      where: { id: orderId },
+      include: { customer: true },
+    });
+    if (!order || order.customerId !== customerId) {
+      throw new NotFoundException('Order not found.');
+    }
+    if (order.status === 'CANCELLED') {
+      throw new BadRequestException('Order is already cancelled.');
+    }
+    if (
+      !['RECEIVED', 'CONFIRMED', 'QUEUED', 'PREPARING'].includes(order.status) ||
+      !['PENDING_DISPATCH', 'PACKED'].includes(order.shipmentStatus)
+    ) {
+      throw new BadRequestException(
+        'Order has already been shipped or delivered and cannot be cancelled directly.',
+      );
+    }
+
+    const cancelReason = reason?.trim() || 'Cancelled by customer before dispatch';
+    const updated = await this.prisma.$transaction(async (tx) => {
+      await this.inventoryService.releaseOrderInventory(
+        orderId,
+        undefined,
+        cancelReason,
+        tx,
+      );
+      return tx.order.update({
+        where: { id: orderId },
+        data: {
+          status: 'CANCELLED',
+          shipmentStatus: 'CANCELLED',
+          cancellationReason: cancelReason,
+          cancelledAt: new Date(),
+        },
+        include: { items: true, deliveryAddress: true, shippingZone: true },
+      });
+    });
+
+    if (this.notificationsService) {
+      try {
+        await this.notificationsService.dispatchNotification(
+          'ORDER_CANCELLED',
+          {
+            orderNumber: updated.orderNumber,
+            reason: cancelReason,
+            status: updated.status,
+            customerPhone: order.customer?.phone,
+          },
+          customerId,
+          order.customer?.phone,
+          order.customer?.email ?? undefined,
+        );
+      } catch {}
+    }
+
+    return updated;
+  }
+
+  async requestCustomerReturn(orderId: string, customerId: string, reason: string) {
+    const order = await this.prisma.order.findUnique({
+      where: { id: orderId },
+      include: { customer: true },
+    });
+    if (!order || order.customerId !== customerId) {
+      throw new NotFoundException('Order not found.');
+    }
+    if (order.status !== 'DELIVERED') {
+      throw new BadRequestException('Returns can only be requested for delivered orders.');
+    }
+    if (order.returnStatus !== 'NONE') {
+      throw new BadRequestException(
+        `A return is already in status ${order.returnStatus}.`,
+      );
+    }
+
+    const updated = await this.prisma.order.update({
+      where: { id: orderId },
+      data: {
+        returnStatus: 'REQUESTED',
+        returnReason: reason.trim(),
+        returnRequestedAt: new Date(),
+      },
+      include: { items: true, deliveryAddress: true, shippingZone: true },
+    });
+
+    if (this.notificationsService) {
+      try {
+        await this.notificationsService.dispatchNotification(
+          'RETURN_REQUESTED',
+          {
+            orderNumber: updated.orderNumber,
+            reason: reason.trim(),
+            status: 'RETURN_REQUESTED',
+            customerPhone: order.customer?.phone,
+          },
+          customerId,
+          order.customer?.phone,
+          order.customer?.email ?? undefined,
+        );
+      } catch {}
+    }
+
+    return updated;
   }
 
   async getCustomerOrders(customerId: string) {
@@ -506,7 +556,7 @@ export class OrdersService {
       include: {
         items: true,
         deliveryAddress: true,
-        deliverySlot: true,
+        shippingZone: true,
       },
       orderBy: { createdAt: 'desc' },
     });
@@ -518,8 +568,7 @@ export class OrdersService {
       include: {
         items: true,
         deliveryAddress: true,
-        deliverySlot: true,
-        kitchen: true,
+        shippingZone: true,
       },
     });
 

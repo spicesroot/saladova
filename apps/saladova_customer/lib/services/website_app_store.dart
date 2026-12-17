@@ -7,7 +7,6 @@ import 'package:saladova_design_system/saladova_design_system.dart';
 import '../models/cart_item.dart';
 import '../models/catalog_item.dart';
 import '../models/website_section_config.dart';
-import '../screens/product_customization_sheet.dart';
 import 'customer_session_service.dart';
 
 /// Unified Website-only state store hydrating backend catalog, customer session,
@@ -40,8 +39,6 @@ class WebsiteAppStore extends ChangeNotifier with WidgetsBindingObserver {
 
   List<CatalogCategory> _categories = const [];
   List<CatalogProduct> _products = const [];
-  List<SubscriptionPlanModel> _subscriptionPlans = [];
-  List<WellnessGoalModel> _wellnessGoals = [];
   List<Map<String, dynamic>> _activeSubscriptions = [];
   Map<String, dynamic>? _activeSubscription;
   Set<String> _savedProductIds = <String>{};
@@ -141,77 +138,6 @@ class WebsiteAppStore extends ChangeNotifier with WidgetsBindingObserver {
     return future;
   }
 
-  static const List<CatalogCategory> _defaultCategories = [
-    CatalogCategory(
-      id: 'cat-salads',
-      code: 'SALADS',
-      name: 'Salads',
-      description: 'Fresh, nutrient-dense salads made crisp to order',
-      imageUrl: 'assets/images/categories/salad.jpg',
-      displayOrder: 1,
-      productCount: 4,
-    ),
-    CatalogCategory(
-      id: 'cat-beverages',
-      code: 'BEVERAGES',
-      name: 'Beverages',
-      description: 'Cold-pressed herbal elixirs & refreshing prebiotic drinks',
-      imageUrl: 'assets/images/categories/beverages.jpg',
-      displayOrder: 2,
-      productCount: 2,
-    ),
-    CatalogCategory(
-      id: 'cat-sandwiches',
-      code: 'SANDWICHES',
-      name: 'Artisanal Sandwiches',
-      description: 'Wholesome artisanal sandwiches built on real whole grains',
-      imageUrl: 'assets/images/categories/cat_healthy_bowls.png',
-      displayOrder: 3,
-      productCount: 2,
-    ),
-    CatalogCategory(
-      id: 'cat-vinegar',
-      code: 'VINEGAR',
-      name: 'Natural Vinegar',
-      description: 'Raw small-batch living vinegars with the Mother',
-      imageUrl: 'assets/images/categories/cat_vinegar.png',
-      displayOrder: 4,
-      productCount: 3,
-      division: 'NATURAL_PRODUCTS',
-      subcategories: ['Coconut Vinegar', 'Fruit Vinegar', 'Wine Vinegar'],
-    ),
-    CatalogCategory(
-      id: 'cat-spices',
-      code: 'SPICES',
-      name: 'Natural Spices',
-      description: 'Single-origin unrefined blossom sugars & artisanal spice blends',
-      imageUrl: 'assets/images/categories/cat_spices.png',
-      displayOrder: 5,
-      productCount: 1,
-      division: 'NATURAL_PRODUCTS',
-    ),
-    CatalogCategory(
-      id: 'cat-sauce',
-      code: 'SAUCE',
-      name: 'Natural Sauce',
-      description: 'Artisanal handcrafted savory sauces',
-      imageUrl: 'assets/images/categories/cat_sauce.png',
-      displayOrder: 6,
-      productCount: 1,
-      division: 'NATURAL_PRODUCTS',
-    ),
-    CatalogCategory(
-      id: 'cat-oil',
-      code: 'OIL',
-      name: 'Natural Oil',
-      description: 'Pure cold-pressed virgin cooking oils',
-      imageUrl: 'assets/images/categories/cat_oil.png',
-      displayOrder: 7,
-      productCount: 1,
-      division: 'NATURAL_PRODUCTS',
-    ),
-  ];
-
   static final List<Map<String, dynamic>> _defaultGuestAddresses = [
     {
       'id': 'addr-01',
@@ -288,9 +214,6 @@ class WebsiteAppStore extends ChangeNotifier with WidgetsBindingObserver {
     _products = items;
     notifyListeners();
   }
-  List<SubscriptionPlanModel> get subscriptionPlans =>
-      List.unmodifiable(_subscriptionPlans);
-  List<WellnessGoalModel> get wellnessGoals => List.unmodifiable(_wellnessGoals);
   List<Map<String, dynamic>> get activeSubscriptions =>
       List.unmodifiable(_activeSubscriptions);
   Map<String, dynamic>? get activeSubscription => _activeSubscription;
@@ -592,13 +515,6 @@ class WebsiteAppStore extends ChangeNotifier with WidgetsBindingObserver {
     try {
       _deliveryConfig = await apiClient.getDeliveryConfig();
     } catch (_) {}
-    try {
-      final kitchen = await apiClient.getActiveKitchen();
-      if (kitchen.isNotEmpty) {
-        _activeKitchen = kitchen;
-        _kitchenName = (kitchen['name'] ?? _kitchenName).toString();
-      }
-    } catch (_) {}
     await validateSelectedAddressEligibility();
   }
 
@@ -700,38 +616,11 @@ class WebsiteAppStore extends ChangeNotifier with WidgetsBindingObserver {
           }
         } catch (_) {}
       }(),
-      () async {
-        try {
-          final addons = await apiClient.getCustomizationAddOns();
-          if (seq != _catalogSyncSeq) return;
-          if (addons.isNotEmpty) {
-            ProductCustomizationSheet.setLiveAddOns(addons);
-          }
-        } catch (_) {}
-      }(),
+      // Customization addons removed for e-commerce transformation
     ]);
   }
 
-  Future<void> _loadSubscriptionMetadata() async {
-    try {
-      final plans = await apiClient.getSubscriptionPlans();
-      if (plans.isNotEmpty) {
-        _subscriptionPlans = plans
-            .whereType<Map<String, dynamic>>()
-            .map(SubscriptionPlanModel.fromJson)
-            .toList();
-      }
-    } catch (_) {}
-    try {
-      final goals = await apiClient.getWellnessGoals();
-      if (goals.isNotEmpty) {
-        _wellnessGoals = goals
-            .whereType<Map<String, dynamic>>()
-            .map(WellnessGoalModel.fromJson)
-            .toList();
-      }
-    } catch (_) {}
-  }
+  Future<void> _loadSubscriptionMetadata() async {}
 
   Future<void> loadCustomerData() async {
     await Future.wait([
@@ -742,30 +631,10 @@ class WebsiteAppStore extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> loadCustomerSubscriptions() async {
-    if (!sessionManager.hasAuthenticatedSession) return;
-    _isLoadingSubscriptions = true;
+    _isLoadingSubscriptions = false;
+    _activeSubscriptions = const [];
+    _activeSubscription = null;
     _subscriptionsError = null;
-    notifyListeners();
-    try {
-      final subs = await apiClient.getCustomerSubscriptions();
-      final typed = subs.whereType<Map<String, dynamic>>().toList();
-      final currentList = typed.where((s) {
-        final st = (s['status'] ?? '').toString().toUpperCase();
-        return st != 'EXPIRED' && st != 'CANCELLED' && st != 'COMPLETED';
-      }).toList();
-      _activeSubscriptions = typed;
-      _activeSubscription = currentList.isNotEmpty
-          ? currentList.first
-          : (typed.isNotEmpty ? typed.first : null);
-      _isLoadingSubscriptions = false;
-      _subscriptionsError = null;
-    } on SaladovaApiException catch (e) {
-      _isLoadingSubscriptions = false;
-      _subscriptionsError = e.message;
-    } catch (_) {
-      _isLoadingSubscriptions = false;
-      _subscriptionsError = 'Unable to load subscriptions right now.';
-    }
     notifyListeners();
   }
 

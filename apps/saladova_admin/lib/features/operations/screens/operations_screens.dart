@@ -389,13 +389,6 @@ class _OrdersScreenState extends State<OrdersScreen> {
                     ),
                     const SizedBox(height: 8),
                     ...items.map((item) {
-                      final cfg = item['customConfiguration'];
-                      final isByos = cfg is Map &&
-                          (cfg['type'] == 'BYOS' ||
-                              cfg['itemizedSummary'] is List);
-                      final summary = isByos
-                          ? (cfg['itemizedSummary'] as List<dynamic>? ?? [])
-                          : const [];
                       return Container(
                         width: double.infinity,
                         margin: const EdgeInsets.only(bottom: 10),
@@ -411,22 +404,6 @@ class _OrdersScreenState extends State<OrdersScreen> {
                               '${item['itemNameSnapshot']} × ${item['quantity']} (${item['unitSnapshot']}) — ₹${item['totalPriceSnapshot']}',
                               style: const TextStyle(fontWeight: FontWeight.w700),
                             ),
-                            if (isByos) ...[
-                              const SizedBox(height: 4),
-                              Text(
-                                'Custom BYOS Bowl · Base: ₹${cfg['baseSaladPrice'] ?? '-'} · Extras: ₹${cfg['extraIngredientsPrice'] ?? 0} · Weight: ${cfg['totalWeightGrams'] ?? '-'}g',
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  color: AppColors.brandPurple,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              const SizedBox(height: 6),
-                              ...summary.map((ing) => Text(
-                                    '• [${ing['category'] ?? ''}] ${ing['name'] ?? ''} × ${ing['portions']} (${ing['weightGrams'] ?? ''}${ing['unitOfMeasure'] ?? 'g'}) — +₹${ing['extraPrice'] ?? 0}',
-                                    style: const TextStyle(fontSize: 12),
-                                  )),
-                            ],
                           ],
                         ),
                       );
@@ -445,6 +422,211 @@ class _OrdersScreenState extends State<OrdersScreen> {
         },
       ),
     );
+  }
+
+  Future<void> _updateShipmentDialog(Map<String, dynamic> order) async {
+    final courierCtrl =
+        TextEditingController(text: (order['courierName'] ?? '').toString());
+    final awbCtrl =
+        TextEditingController(text: (order['trackingNumber'] ?? '').toString());
+    final urlCtrl =
+        TextEditingController(text: (order['trackingUrl'] ?? '').toString());
+    final etaCtrl = TextEditingController(
+      text: (order['estimatedDeliveryDate'] ?? '').toString().split('T').first,
+    );
+    String shipmentStatus =
+        (order['shipmentStatus'] ?? 'PENDING_DISPATCH').toString();
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text('Update Shipment — ${order['orderNumber']}'),
+          content: SizedBox(
+            width: 460,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  DropdownButtonFormField<String>(
+                    initialValue: shipmentStatus,
+                    decoration: const InputDecoration(
+                      labelText: 'Shipment Status',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: const [
+                      'PENDING_DISPATCH',
+                      'PACKED',
+                      'SHIPPED',
+                      'IN_TRANSIT',
+                      'OUT_FOR_DELIVERY',
+                      'DELIVERED',
+                      'FAILED',
+                      'RETURNED',
+                      'CANCELLED',
+                    ]
+                        .map((s) => DropdownMenuItem(value: s, child: Text(s)))
+                        .toList(),
+                    onChanged: (v) {
+                      if (v != null) setDialogState(() => shipmentStatus = v);
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: courierCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Courier Name',
+                      hintText: 'e.g. Delhivery, BlueDart, Shiprocket',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: awbCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'AWB / Tracking Number',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: urlCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Tracking URL (optional)',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: etaCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Estimated Delivery Date (YYYY-MM-DD)',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.brandPurple,
+                foregroundColor: Colors.white,
+              ),
+              child: const Text('Save Shipment'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (confirmed == true) {
+      try {
+        await widget.session.apiClient.updateOrderShipment(
+          order['id'].toString(),
+          {
+            'shipmentStatus': shipmentStatus,
+            'courierName': courierCtrl.text.trim(),
+            'trackingNumber': awbCtrl.text.trim(),
+            'trackingUrl': urlCtrl.text.trim(),
+            if (etaCtrl.text.trim().isNotEmpty)
+              'estimatedDeliveryDate': etaCtrl.text.trim(),
+          },
+        );
+        await _load();
+      } on AdminApiException catch (e) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.message), backgroundColor: AppColors.coral),
+        );
+      }
+    }
+  }
+
+  Future<void> _resolveReturnDialog(Map<String, dynamic> order) async {
+    String returnStatus = (order['returnStatus'] ?? 'REQUESTED').toString();
+    if (returnStatus == 'NONE') returnStatus = 'APPROVED';
+    bool restockItems = true;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text('Manage Return — ${order['orderNumber']}'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DropdownButtonFormField<String>(
+                initialValue: returnStatus,
+                decoration: const InputDecoration(
+                  labelText: 'Return Status',
+                  border: OutlineInputBorder(),
+                ),
+                items: const [
+                  'REQUESTED',
+                  'APPROVED',
+                  'REJECTED',
+                  'RECEIVED_RESTOCKED',
+                  'REFUND_PENDING',
+                  'REFUNDED',
+                ]
+                    .map((s) => DropdownMenuItem(value: s, child: Text(s)))
+                    .toList(),
+                onChanged: (v) {
+                  if (v != null) setDialogState(() => returnStatus = v);
+                },
+              ),
+              const SizedBox(height: 10),
+              if (returnStatus == 'RECEIVED_RESTOCKED')
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Restock returned items to inventory'),
+                  value: restockItems,
+                  onChanged: (v) => setDialogState(() => restockItems = v ?? true),
+                ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.brandPurple,
+                foregroundColor: Colors.white,
+              ),
+              child: const Text('Update Return'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (confirmed == true) {
+      try {
+        await widget.session.apiClient.resolveOrderReturn(
+          order['id'].toString(),
+          {
+            'returnStatus': returnStatus,
+            'restockItems': restockItems,
+          },
+        );
+        await _load();
+      } on AdminApiException catch (e) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.message), backgroundColor: AppColors.coral),
+        );
+      }
+    }
   }
 
   @override
@@ -498,22 +680,38 @@ class _OrdersScreenState extends State<OrdersScreen> {
                           separatorBuilder: (_, __) => const Divider(height: 1),
                           itemBuilder: (context, idx) {
                             final o = _orders[idx] as Map<String, dynamic>;
+                            final shipStatus =
+                                (o['shipmentStatus'] ?? 'PENDING_DISPATCH').toString();
+                            final courier = (o['courierName'] ?? '').toString();
+                            final awb = (o['trackingNumber'] ?? '').toString();
+                            final retStatus = (o['returnStatus'] ?? 'NONE').toString();
                             return ListTile(
                               onTap: () => _openOrderDetails(o['id'].toString()),
                               leading: const Icon(
-                                Icons.lunch_dining_outlined,
+                                Icons.shopping_bag_outlined,
                                 color: AppColors.brandPurple,
                               ),
                               title: Text(
-                                '${o['orderNumber']} — ₹${o['totalAmount']}',
+                                '${o['orderNumber']} — ₹${o['totalAmount']} (${o['paymentMethod']} · ${o['paymentStatus']})',
                                 style: const TextStyle(fontWeight: FontWeight.bold),
                               ),
                               subtitle: Text(
-                                'Customer: ${o['customerName']} (${o['customerPhone']}) | Slot: ${o['deliverySlot']} | Date: ${o['deliveryDate']}',
+                                'Customer: ${o['customerName']} (${o['customerPhone']}) | Shipment: $shipStatus${courier.isNotEmpty ? ' · $courier' : ''}${awb.isNotEmpty ? ' ($awb)' : ''}${retStatus != 'NONE' ? ' | Return: $retStatus' : ''}',
                               ),
                               trailing: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
+                                  IconButton(
+                                    tooltip: 'Update Shipment / AWB',
+                                    icon: const Icon(Icons.local_shipping_outlined, size: 18),
+                                    onPressed: () => _updateShipmentDialog(o),
+                                  ),
+                                  if (retStatus != 'NONE' || o['status'] == 'DELIVERED')
+                                    IconButton(
+                                      tooltip: 'Manage Return',
+                                      icon: const Icon(Icons.assignment_return_outlined, size: 18),
+                                      onPressed: () => _resolveReturnDialog(o),
+                                    ),
                                   SaladovaNutritionBadge(
                                     text: (o['status'] ?? 'RECEIVED').toString(),
                                   ),
@@ -556,754 +754,6 @@ class _OrdersScreenState extends State<OrdersScreen> {
                           },
                         ),
         ),
-      ],
-    );
-  }
-}
-
-class KitchenScreen extends StatefulWidget {
-  final AdminSessionController session;
-  final int refreshToken;
-
-  const KitchenScreen({
-    super.key,
-    required this.session,
-    this.refreshToken = 0,
-  });
-
-  @override
-  State<KitchenScreen> createState() => _KitchenScreenState();
-}
-
-class _KitchenScreenState extends State<KitchenScreen> {
-  List<dynamic> _ordersQueue = [];
-  List<dynamic> _subsQueue = [];
-  List<dynamic> _batches = [];
-  List<dynamic> _slots = [];
-  List<dynamic> _prepSheets = [];
-  List<dynamic> _ingredientSummary = [];
-  Map<String, dynamic> _metrics = {};
-  bool _isLoading = true;
-  String? _error;
-
-  String _activeTab = 'BATCHES'; // BATCHES, QUEUE, PREP_SHEET
-  String _selectedDate = DateTime.now().toIso8601String().split('T')[0];
-  bool _showBatchHistory = false;
-  String _selectedSlotId = 'ALL';
-  late final TextEditingController _dateCtrl =
-      TextEditingController(text: _selectedDate);
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  @override
-  void dispose() {
-    _dateCtrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  void didUpdateWidget(KitchenScreen oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.refreshToken != widget.refreshToken) _load();
-  }
-
-  Future<void> _load() async {
-    setState(() {
-      _isLoading = true;
-      _error = null;
-    });
-    try {
-      final api = widget.session.apiClient;
-      final slotParam = _selectedSlotId == 'ALL' ? null : _selectedSlotId;
-      final res = await Future.wait<dynamic>([
-        api.getKitchenDashboard(date: _selectedDate, slotId: slotParam),
-        api.getKitchenQueue(date: _selectedDate, slotId: slotParam),
-        api.getKitchenBatches(
-          date: _showBatchHistory ? 'ALL' : _selectedDate,
-          slotId: slotParam,
-        ),
-        api.getDailyPrepSheet(date: _selectedDate, slotId: slotParam),
-        api.getDeliverySlots(),
-      ]);
-      if (!mounted) return;
-      final dash = res[0] as Map<String, dynamic>;
-      final q = res[1] as Map<String, dynamic>;
-      final sheet = res[3] as Map<String, dynamic>;
-      setState(() {
-        _metrics = (dash['metrics'] as Map<String, dynamic>?) ?? {};
-        _ingredientSummary = (dash['ingredientSummary'] as List<dynamic>?) ?? [];
-        _ordersQueue = (q['orders'] as List<dynamic>?) ?? [];
-        _subsQueue = (q['subscriptions'] as List<dynamic>?) ?? [];
-        _batches = res[2] as List<dynamic>;
-        _prepSheets = (sheet['prepSheets'] as List<dynamic>?) ?? [];
-        _slots = res[4] as List<dynamic>;
-        _isLoading = false;
-      });
-    } on AdminApiException catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _error = e.message;
-        _isLoading = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _error = 'Unexpected error: $e';
-        _isLoading = false;
-      });
-    }
-  }
-
-  Future<void> _generateBatchDialog() async {
-    try {
-      final slots = _slots.isNotEmpty
-          ? _slots
-          : await widget.session.apiClient.getDeliverySlots();
-      if (!mounted || slots.isEmpty) return;
-      String selectedSlot = _selectedSlotId != 'ALL' &&
-              slots.any((s) => s['id'].toString() == _selectedSlotId)
-          ? _selectedSlotId
-          : slots[0]['id'].toString();
-      final dateCtrl = TextEditingController(text: _selectedDate);
-
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => StatefulBuilder(
-          builder: (ctx, setDialogState) => AlertDialog(
-            title: const Text('Generate Preparation Batch'),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: dateCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Delivery Date (YYYY-MM-DD)',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                DropdownButtonFormField<String>(
-                  initialValue: selectedSlot,
-                  decoration: const InputDecoration(
-                    labelText: 'Delivery Slot',
-                    border: OutlineInputBorder(),
-                  ),
-                  items: slots
-                      .map<DropdownMenuItem<String>>(
-                        (s) => DropdownMenuItem(
-                          value: s['id'].toString(),
-                          child: Text(s['name'].toString()),
-                        ),
-                      )
-                      .toList(),
-                  onChanged: (val) => setDialogState(() => selectedSlot = val!),
-                ),
-              ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('Cancel'),
-              ),
-              ElevatedButton(
-                onPressed: () => Navigator.pop(ctx, true),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.brandPurple,
-                  foregroundColor: Colors.white,
-                ),
-                child: const Text('Generate'),
-              ),
-            ],
-          ),
-        ),
-      );
-      if (confirmed == true) {
-        final targetDate = dateCtrl.text.trim();
-        await widget.session.apiClient.generateKitchenBatch(targetDate, selectedSlot);
-        setState(() {
-          _selectedDate = targetDate;
-          _dateCtrl.text = targetDate;
-          _showBatchHistory = false;
-        });
-        await _load();
-      }
-      dateCtrl.dispose();
-    } on AdminApiException catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message), backgroundColor: AppColors.coral),
-      );
-    }
-  }
-
-  Future<void> _batchDetailsDialog(String batchId) async {
-    try {
-      final batch = await widget.session.apiClient.getKitchenBatchById(batchId);
-      if (!mounted) return;
-      final summary = (batch['summaryJson'] as Map<String, dynamic>?) ?? {};
-      final prodBreakdown = (summary['productBreakdown'] as List<dynamic>?) ?? [];
-      final ingReqs = (batch['liveIngredientRequirements'] as List<dynamic>?) ??
-          (summary['ingredientRequirements'] as List<dynamic>?) ??
-          [];
-      final orders = (batch['orders'] as List<dynamic>?) ?? [];
-      final subs = (batch['subscriptionDeliveries'] as List<dynamic>?) ?? [];
-
-      await showDialog<void>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text(
-            'Batch #${batch['id'].toString().substring(0, 8)} — ${batch['deliverySlot']?['name'] ?? ''}',
-          ),
-          content: SizedBox(
-            width: 680,
-            child: SingleChildScrollView(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    'Date: ${batch['batchDate'].toString().split('T').first} | Status: ${batch['status']} | Total Portions: ${batch['totalPortions']}',
-                  ),
-                  Text('Orders: ${orders.length} | Subscriptions: ${subs.length}'),
-                  const Divider(height: 20),
-                  const Text(
-                    'Preparation Quantities',
-                    style: TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 6),
-                  if (prodBreakdown.isEmpty)
-                    const Text('No fresh food portions in this batch.')
-                  else
-                    ...prodBreakdown.map((p) => Text('• ${p['name']}: ${p['portions']} portions')),
-                  const Divider(height: 20),
-                  const Text(
-                    'Ingredient Requirements & Stock',
-                    style: TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 6),
-                  if (ingReqs.isEmpty)
-                    const Text('No linked recipe/BYOS ingredients required.')
-                  else
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: DataTable(
-                        columns: const [
-                          DataColumn(label: Text('Ingredient')),
-                          DataColumn(label: Text('Required')),
-                          DataColumn(label: Text('Available')),
-                          DataColumn(label: Text('Reserved')),
-                          DataColumn(label: Text('Shortage')),
-                        ],
-                        rows: ingReqs.map<DataRow>((raw) {
-                          final r = raw as Map<String, dynamic>;
-                          final shortage = _parseNum(r['shortageQty']);
-                          return DataRow(
-                            cells: [
-                              DataCell(Text('${r['name']} (${r['unit']})')),
-                              DataCell(Text('${r['requiredQty']} ${r['unit']}')),
-                              DataCell(Text('${r['availableStock']} ${r['unit']}')),
-                              DataCell(Text('${r['reservedStock']} ${r['unit']}')),
-                              DataCell(
-                                Text(
-                                  '${r['shortageQty']} ${r['unit']}',
-                                  style: TextStyle(
-                                    color: shortage > 0 ? AppColors.coral : Colors.green,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          );
-                        }).toList(),
-                      ),
-                    ),
-                  const Divider(height: 20),
-                  Text(
-                    'Associated Orders (${orders.length})',
-                    style: const TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  ...orders.map((o) => Text('• #${o['orderNumber']} (${o['status']})')),
-                  const SizedBox(height: 10),
-                  Text(
-                    'Associated Subscription Deliveries (${subs.length})',
-                    style: const TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  ...subs.map((s) {
-                    final meal = (s['mealSnapshot'] as Map?) ?? {};
-                    return Text(
-                      '• ${s['subscription']?['subscriptionNumber'] ?? s['id']} — ${meal['name'] ?? 'Meal'} (${s['status']})',
-                    );
-                  }),
-                ],
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Close'),
-            ),
-          ],
-        ),
-      );
-    } on AdminApiException catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message), backgroundColor: AppColors.coral),
-      );
-    }
-  }
-
-  Future<void> _showPrintablePrepSheet() async {
-    final buf = StringBuffer()
-      ..writeln('SALADOVA DAILY KITCHEN PREPARATION SHEET')
-      ..writeln('Date: $_selectedDate')
-      ..writeln('=' * 52);
-
-    for (final raw in _prepSheets) {
-      final s = raw as Map<String, dynamic>;
-      buf
-        ..writeln()
-        ..writeln('SLOT: ${s['slotName']} (${s['slotTime']}) | Status: ${s['status']}')
-        ..writeln('Portions: ${s['totalPortions']} | Orders: ${s['ordersCount']} | Subscriptions: ${s['subscriptionsCount']}');
-      if ((s['preparationNotes'] ?? '').toString().isNotEmpty) {
-        buf.writeln('Notes: ${s['preparationNotes']}');
-      }
-      buf.writeln('--- Ingredients ---');
-      for (final ing in (s['ingredientRequirements'] as List<dynamic>? ?? [])) {
-        buf.writeln(
-          '  - ${ing['name']}: Req ${ing['requiredQty']} ${ing['unit']} | Avail ${ing['availableStock']} | Res ${ing['reservedStock']} | Shortage ${ing['shortageQty']}',
-        );
-      }
-      buf.writeln('--- Products ---');
-      for (final p in (s['productBreakdown'] as List<dynamic>? ?? [])) {
-        buf.writeln('  - ${p['name']}: ${p['portions']} portions');
-      }
-    }
-
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Printable Daily Prep Sheet — $_selectedDate'),
-        content: SizedBox(
-          width: 600,
-          child: SingleChildScrollView(
-            child: SelectableText(
-              buf.toString(),
-              style: const TextStyle(fontFamily: 'monospace', fontSize: 12.5),
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Close'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (_isLoading && _batches.isEmpty && _ordersQueue.isEmpty && _subsQueue.isEmpty) {
-      return const AdminLoadingView(label: 'Loading kitchen preparation queue...');
-    }
-    if (_error != null) {
-      return AdminErrorBanner(message: _error!, onRetry: _load);
-    }
-
-    final totalOrders = _metrics['totalTodayOrders'] ?? _ordersQueue.length;
-    final totalSubs = _metrics['scheduledSubsCount'] ?? _subsQueue.length;
-    final activeBatches = _metrics['activeBatches'] ?? _batches.length;
-    final shortagesCount = _metrics['shortagesCount'] ?? 0;
-
-    return SingleChildScrollView(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Wrap(
-            spacing: 10,
-            runSpacing: 10,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              const Text('Kitchen Operations & Daily Batches', style: AppTypography.heading3),
-              SaladovaLavenderBadge(text: 'Orders: $totalOrders'),
-              SaladovaLavenderBadge(text: 'Subscriptions: $totalSubs'),
-              SaladovaLavenderBadge(text: 'Batches: $activeBatches'),
-              SaladovaNutritionBadge(text: 'Shortages: $shortagesCount'),
-              ElevatedButton.icon(
-                onPressed: _generateBatchDialog,
-                icon: const Icon(Icons.playlist_add_check, size: 16),
-                label: const Text('Generate Batch'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.brandPurple,
-                  foregroundColor: Colors.white,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.space4),
-          Wrap(
-            spacing: 10,
-            runSpacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              SizedBox(
-                width: 150,
-                child: TextField(
-                  controller: _dateCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Date (YYYY-MM-DD)',
-                    isDense: true,
-                    border: OutlineInputBorder(),
-                  ),
-                  onSubmitted: (val) {
-                    if (val.trim().isEmpty) return;
-                    setState(() => _selectedDate = val.trim());
-                    _load();
-                  },
-                ),
-              ),
-              DropdownButton<String>(
-                value: _selectedSlotId == 'ALL' ||
-                        _slots.any((s) => s['id'].toString() == _selectedSlotId)
-                    ? _selectedSlotId
-                    : 'ALL',
-                items: [
-                  const DropdownMenuItem(value: 'ALL', child: Text('All Delivery Slots')),
-                  ..._slots.map<DropdownMenuItem<String>>(
-                    (s) => DropdownMenuItem(
-                      value: s['id'].toString(),
-                      child: Text(s['name'].toString()),
-                    ),
-                  ),
-                ],
-                onChanged: (val) {
-                  if (val == null) return;
-                  setState(() => _selectedSlotId = val);
-                  _load();
-                },
-              ),
-              FilterChip(
-                label: const Text('All Batch History'),
-                selected: _showBatchHistory,
-                onSelected: (v) {
-                  setState(() => _showBatchHistory = v);
-                  _load();
-                },
-              ),
-              ChoiceChip(
-                label: Text('Batches (${_batches.length})'),
-                selected: _activeTab == 'BATCHES',
-                onSelected: (_) => setState(() => _activeTab = 'BATCHES'),
-              ),
-              ChoiceChip(
-                label: Text('Queue (${_ordersQueue.length + _subsQueue.length})'),
-                selected: _activeTab == 'QUEUE',
-                onSelected: (_) => setState(() => _activeTab = 'QUEUE'),
-              ),
-              ChoiceChip(
-                label: Text('Prep Sheet (${_prepSheets.length})'),
-                selected: _activeTab == 'PREP_SHEET',
-                onSelected: (_) => setState(() => _activeTab = 'PREP_SHEET'),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.space4),
-          if (_activeTab == 'BATCHES') _buildBatchesTab(),
-          if (_activeTab == 'QUEUE') _buildQueueTab(),
-          if (_activeTab == 'PREP_SHEET') _buildPrepSheetTab(),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildBatchesTab() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (_ingredientSummary.isNotEmpty) ...[
-          const Text(
-            'Daily Ingredient Summary',
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-          ),
-          const SizedBox(height: 8),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: DataTable(
-              columns: const [
-                DataColumn(label: Text('Ingredient')),
-                DataColumn(label: Text('Required')),
-                DataColumn(label: Text('Available')),
-                DataColumn(label: Text('Reserved')),
-                DataColumn(label: Text('Shortage')),
-              ],
-              rows: _ingredientSummary.map<DataRow>((raw) {
-                final r = raw as Map<String, dynamic>;
-                final shortage = _parseNum(r['shortageQty']);
-                return DataRow(
-                  cells: [
-                    DataCell(Text('${r['name']} (${r['sku']})')),
-                    DataCell(Text('${r['requiredQty']} ${r['unit']}')),
-                    DataCell(Text('${r['availableStock']} ${r['unit']}')),
-                    DataCell(Text('${r['reservedStock']} ${r['unit']}')),
-                    DataCell(
-                      Text(
-                        '${r['shortageQty']} ${r['unit']}',
-                        style: TextStyle(
-                          color: shortage > 0 ? AppColors.coral : Colors.green,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                  ],
-                );
-              }).toList(),
-            ),
-          ),
-          const SizedBox(height: AppSpacing.space5),
-        ],
-        if (_batches.isEmpty)
-          const AdminEmptyState(
-            icon: Icons.soup_kitchen_outlined,
-            title: 'No Batches Found',
-            subtitle: 'Generate a preparation batch for the selected date and slot.',
-          )
-        else
-          ..._batches.map((b) {
-            final batch = b as Map<String, dynamic>;
-            final summary = (batch['summaryJson'] as Map<String, dynamic>?) ?? {};
-            final count = (batch['_count'] as Map<String, dynamic>?) ?? {};
-            final ordCount = count['orders'] ?? summary['ordersCount'] ?? 0;
-            final subCount =
-                count['subscriptionDeliveries'] ?? summary['subscriptionsCount'] ?? 0;
-            final shortages = summary['shortagesCount'] ?? 0;
-            return Card(
-              elevation: 0,
-              color: AppColors.lavenderLight,
-              margin: const EdgeInsets.only(bottom: 8),
-              child: ListTile(
-                title: Text(
-                  'Batch #${batch['id'].toString().substring(0, 8)} — ${batch['deliverySlot']?['name'] ?? ''} (${batch['batchDate'].toString().split('T').first})',
-                  style: const TextStyle(fontWeight: FontWeight.bold),
-                ),
-                subtitle: Text(
-                  'Portions: ${batch['totalPortions']} | Orders: $ordCount | Subs: $subCount | Shortages: $shortages | Status: ${batch['status']}',
-                ),
-                trailing: Wrap(
-                  spacing: 8,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    OutlinedButton(
-                      onPressed: () => _batchDetailsDialog(batch['id'].toString()),
-                      child: const Text('Details'),
-                    ),
-                    DropdownButton<String>(
-                      value: batch['status']?.toString(),
-                      items: const [
-                        'PLANNED',
-                        'IN_PREPARATION',
-                        'COMPLETED',
-                        'CANCELLED',
-                      ]
-                          .map((s) => DropdownMenuItem(value: s, child: Text(s)))
-                          .toList(),
-                      onChanged: (val) async {
-                        if (val == null) return;
-                        final messenger = ScaffoldMessenger.of(context);
-                        try {
-                          await widget.session.apiClient.updateBatchStatus(
-                            batch['id'].toString(),
-                            val,
-                          );
-                          await _load();
-                        } on AdminApiException catch (e) {
-                          if (!mounted) return;
-                          messenger.showSnackBar(
-                            SnackBar(
-                              content: Text(e.message),
-                              backgroundColor: AppColors.coral,
-                            ),
-                          );
-                        }
-                      },
-                    ),
-                  ],
-                ),
-              ),
-            );
-          }),
-      ],
-    );
-  }
-
-  Widget _buildQueueTab() {
-    if (_ordersQueue.isEmpty && _subsQueue.isEmpty) {
-      return const AdminEmptyState(
-        icon: Icons.soup_kitchen_outlined,
-        title: 'Queue Clear',
-        subtitle: 'No orders or subscription deliveries for the selected date/slot.',
-      );
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Standard Orders (${_ordersQueue.length})',
-          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-        ),
-        const SizedBox(height: 8),
-        ..._ordersQueue.map((raw) {
-          final item = raw as Map<String, dynamic>;
-          return Card(
-            elevation: 0,
-            color: Colors.white,
-            shape: RoundedRectangleBorder(
-              side: const BorderSide(color: AppColors.borderSubtle),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            margin: const EdgeInsets.only(bottom: 6),
-            child: ListTile(
-              title: Text('Order #${item['orderNumber']} — ${item['slot']}'),
-              subtitle: Text('Address: ${item['address']}'),
-              trailing: SaladovaNutritionBadge(
-                text: (item['status'] ?? '').toString(),
-              ),
-            ),
-          );
-        }),
-        const SizedBox(height: AppSpacing.space4),
-        Text(
-          'Subscription Deliveries (${_subsQueue.length})',
-          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-        ),
-        const SizedBox(height: 8),
-        ..._subsQueue.map((raw) {
-          final sd = raw as Map<String, dynamic>;
-          final meal = (sd['mealSnapshot'] as Map?) ?? {};
-          return Card(
-            elevation: 0,
-            color: Colors.white,
-            shape: RoundedRectangleBorder(
-              side: const BorderSide(color: AppColors.borderSubtle),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            margin: const EdgeInsets.only(bottom: 6),
-            child: ListTile(
-              title: Text(
-                'Sub #${sd['subscriptionNumber']} — ${meal['name'] ?? 'Meal'} (${sd['slot']})',
-              ),
-              subtitle: Text('${sd['customerName']} · ${sd['address']}'),
-              trailing: SaladovaNutritionBadge(
-                text: (sd['status'] ?? '').toString(),
-              ),
-            ),
-          );
-        }),
-      ],
-    );
-  }
-
-  Widget _buildPrepSheetTab() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              'Daily Kitchen Preparation Sheet — $_selectedDate',
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-            ),
-            if (_prepSheets.isNotEmpty)
-              ElevatedButton.icon(
-                onPressed: _showPrintablePrepSheet,
-                icon: const Icon(Icons.print, size: 16),
-                label: const Text('Printable Prep Sheet'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.brandPurple,
-                  foregroundColor: Colors.white,
-                ),
-              ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        if (_prepSheets.isEmpty)
-          const AdminEmptyState(
-            icon: Icons.assignment_outlined,
-            title: 'No Prep Sheets',
-            subtitle: 'Generate a preparation batch for this date to view the prep sheet.',
-          )
-        else
-          ..._prepSheets.map((raw) {
-            final s = raw as Map<String, dynamic>;
-            final ingReqs = (s['ingredientRequirements'] as List<dynamic>?) ?? [];
-            return Card(
-              elevation: 0,
-              color: Colors.white,
-              shape: RoundedRectangleBorder(
-                side: const BorderSide(color: AppColors.borderSubtle),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              margin: const EdgeInsets.only(bottom: 12),
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '${s['slotName']} (${s['slotTime']}) — ${s['totalPortions']} portions (${s['status']})',
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                    ),
-                    if ((s['preparationNotes'] ?? '').toString().isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: Text('Notes: ${s['preparationNotes']}'),
-                      ),
-                    const SizedBox(height: 10),
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: DataTable(
-                        columns: const [
-                          DataColumn(label: Text('Ingredient')),
-                          DataColumn(label: Text('Required')),
-                          DataColumn(label: Text('Available')),
-                          DataColumn(label: Text('Reserved')),
-                          DataColumn(label: Text('Shortage')),
-                        ],
-                        rows: ingReqs.map<DataRow>((rawIng) {
-                          final r = rawIng as Map<String, dynamic>;
-                          final shortage = _parseNum(r['shortageQty']);
-                          return DataRow(
-                            cells: [
-                              DataCell(Text((r['name'] ?? '').toString())),
-                              DataCell(Text('${r['requiredQty']} ${r['unit']}')),
-                              DataCell(Text('${r['availableStock']} ${r['unit']}')),
-                              DataCell(Text('${r['reservedStock']} ${r['unit']}')),
-                              DataCell(
-                                Text(
-                                  '${r['shortageQty']} ${r['unit']}',
-                                  style: TextStyle(
-                                    color: shortage > 0 ? AppColors.coral : Colors.green,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          );
-                        }).toList(),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          }),
       ],
     );
   }
@@ -3850,23 +3300,22 @@ class _SuppliersScreenState extends State<SuppliersScreen> {
   }
 }
 
-class DeliveryScreen extends StatefulWidget {
+class CouponsScreen extends StatefulWidget {
   final AdminSessionController session;
   final int refreshToken;
 
-  const DeliveryScreen({
+  const CouponsScreen({
     super.key,
     required this.session,
     this.refreshToken = 0,
   });
 
   @override
-  State<DeliveryScreen> createState() => _DeliveryScreenState();
+  State<CouponsScreen> createState() => _CouponsScreenState();
 }
 
-class _DeliveryScreenState extends State<DeliveryScreen> {
-  Map<String, dynamic> _dashboard = {};
-  List<dynamic> _personnel = [];
+class _CouponsScreenState extends State<CouponsScreen> {
+  List<dynamic> _coupons = [];
   bool _isLoading = true;
   String? _error;
 
@@ -3877,7 +3326,7 @@ class _DeliveryScreenState extends State<DeliveryScreen> {
   }
 
   @override
-  void didUpdateWidget(DeliveryScreen oldWidget) {
+  void didUpdateWidget(CouponsScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.refreshToken != widget.refreshToken) _load();
   }
@@ -3888,15 +3337,10 @@ class _DeliveryScreenState extends State<DeliveryScreen> {
       _error = null;
     });
     try {
-      final api = widget.session.apiClient;
-      final res = await Future.wait<dynamic>([
-        api.getDeliveryDashboard(),
-        api.getDeliveryPersonnel(),
-      ]);
+      final list = await widget.session.apiClient.getCoupons();
       if (!mounted) return;
       setState(() {
-        _dashboard = res[0] as Map<String, dynamic>;
-        _personnel = res[1] as List<dynamic>;
+        _coupons = list;
         _isLoading = false;
       });
     } on AdminApiException catch (e) {
@@ -3914,151 +3358,191 @@ class _DeliveryScreenState extends State<DeliveryScreen> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    if (_isLoading && _personnel.isEmpty && _dashboard.isEmpty) {
-      return const AdminLoadingView(label: 'Loading delivery fleet status...');
-    }
-    if (_error != null) {
-      return AdminErrorBanner(message: _error!, onRetry: _load);
-    }
+  Future<void> _couponDialog({Map<String, dynamic>? existing}) async {
+    final codeCtrl = TextEditingController(text: (existing?['code'] ?? '').toString());
+    final descCtrl = TextEditingController(text: (existing?['description'] ?? '').toString());
+    final valCtrl = TextEditingController(text: (existing?['discountValue'] ?? '10').toString());
+    final minCtrl = TextEditingController(text: (existing?['minOrderAmount'] ?? '0').toString());
+    final maxCtrl = TextEditingController(text: (existing?['maxDiscountAmount'] ?? '').toString());
+    final limitCtrl = TextEditingController(text: (existing?['usageLimit'] ?? '').toString());
+    final expCtrl = TextEditingController(
+      text: (existing?['expiresAt'] ?? '').toString().split('T').first,
+    );
+    String discountType = (existing?['discountType'] ?? 'PERCENTAGE').toString();
+    bool isActive = existing?['isActive'] != false;
 
-    final m = _dashboard['metrics'] as Map<String, dynamic>? ?? {};
-
-    return SingleChildScrollView(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Wrap(
-            spacing: AppSpacing.space4,
-            runSpacing: AppSpacing.space3,
-            children: [
-              SaladovaLavenderBadge(text: 'Active Agents: ${_personnel.length}'),
-              SaladovaNutritionBadge(
-                text: 'Ready For Dispatch: ${m['readyOrders'] ?? 0}',
-              ),
-              SaladovaNutritionBadge(
-                text: 'Out For Delivery: ${m['outForDelivery'] ?? 0}',
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.space5),
-          Text(
-            'Registered Delivery Executives (${_personnel.length})',
-            style: AppTypography.heading3,
-          ),
-          const SizedBox(height: AppSpacing.space3),
-          if (_personnel.isEmpty)
-            const AdminEmptyState(
-              icon: Icons.two_wheeler_outlined,
-              title: 'No Delivery Personnel Registered',
-              subtitle: 'Delivery personnel records will appear once added.',
-            )
-          else
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: DataTable(
-                columns: const [
-                  DataColumn(label: Text('Agent ID')),
-                  DataColumn(label: Text('Name')),
-                  DataColumn(label: Text('Phone')),
-                  DataColumn(label: Text('Vehicle')),
-                  DataColumn(label: Text('Active Deliveries')),
-                  DataColumn(label: Text('Status')),
-                ],
-                rows: _personnel
-                    .map<DataRow>(
-                      (p) => DataRow(
-                        cells: [
-                          DataCell(Text((p['agentId'] ?? '').toString())),
-                          DataCell(
-                            Text(
-                              (p['name'] ?? '').toString(),
-                              style: const TextStyle(fontWeight: FontWeight.bold),
-                            ),
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text(existing == null ? 'Create Coupon' : 'Edit Coupon ${existing['code']}'),
+          content: SizedBox(
+            width: 460,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: codeCtrl,
+                    enabled: existing == null,
+                    decoration: const InputDecoration(
+                      labelText: 'Coupon Code *',
+                      hintText: 'e.g. WELCOME10',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: descCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Description',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          initialValue: discountType,
+                          decoration: const InputDecoration(
+                            labelText: 'Discount Type',
+                            border: OutlineInputBorder(),
                           ),
-                          DataCell(Text((p['phone'] ?? '').toString())),
-                          DataCell(Text((p['vehicleType'] ?? 'EV_SCOOTER').toString())),
-                          DataCell(Text('${p['currentDeliveriesCount'] ?? 0}')),
-                          DataCell(
-                            SaladovaNutritionBadge(
-                              text: p['isActive'] == true ? 'ACTIVE' : 'OFFLINE',
-                            ),
-                          ),
-                        ],
+                          items: const [
+                            DropdownMenuItem(value: 'PERCENTAGE', child: Text('PERCENTAGE (%)')),
+                            DropdownMenuItem(value: 'FIXED', child: Text('FIXED (₹)')),
+                          ],
+                          onChanged: (v) {
+                            if (v != null) setDialogState(() => discountType = v);
+                          },
+                        ),
                       ),
-                    )
-                    .toList(),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: TextField(
+                          controller: valCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Discount Value *',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: minCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Min Order (₹)',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: TextField(
+                          controller: maxCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Max Discount (₹)',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: limitCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Usage Limit (optional)',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: TextField(
+                          controller: expCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Expires (YYYY-MM-DD)',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Active'),
+                    value: isActive,
+                    onChanged: (v) => setDialogState(() => isActive = v),
+                  ),
+                ],
               ),
             ),
-        ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.brandPurple,
+                foregroundColor: Colors.white,
+              ),
+              child: Text(existing == null ? 'Create' : 'Save'),
+            ),
+          ],
+        ),
       ),
     );
-  }
-}
 
-class SubscriptionsScreen extends StatefulWidget {
-  final AdminSessionController session;
-  final int refreshToken;
-
-  const SubscriptionsScreen({
-    super.key,
-    required this.session,
-    this.refreshToken = 0,
-  });
-
-  @override
-  State<SubscriptionsScreen> createState() => _SubscriptionsScreenState();
-}
-
-class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
-  List<dynamic> _subscriptions = [];
-  bool _isLoading = true;
-  String? _error;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  @override
-  void didUpdateWidget(SubscriptionsScreen oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.refreshToken != widget.refreshToken) _load();
-  }
-
-  Future<void> _load() async {
-    setState(() {
-      _isLoading = true;
-      _error = null;
-    });
-    try {
-      final list = await widget.session.apiClient.getSubscriptions();
-      if (!mounted) return;
-      setState(() {
-        _subscriptions = list;
-        _isLoading = false;
-      });
-    } on AdminApiException catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _error = e.message;
-        _isLoading = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _error = 'Unexpected error: $e';
-        _isLoading = false;
-      });
+    if (confirmed == true) {
+      final payload = <String, dynamic>{
+        if (existing == null) 'code': codeCtrl.text.trim().toUpperCase(),
+        'description': descCtrl.text.trim(),
+        'discountType': discountType,
+        'discountValue': double.tryParse(valCtrl.text) ?? 0.0,
+        'minOrderAmount': double.tryParse(minCtrl.text) ?? 0.0,
+        'maxDiscountAmount': maxCtrl.text.trim().isEmpty ? null : double.tryParse(maxCtrl.text),
+        'usageLimit': limitCtrl.text.trim().isEmpty ? null : int.tryParse(limitCtrl.text),
+        'expiresAt': expCtrl.text.trim().isEmpty ? null : expCtrl.text.trim(),
+        'isActive': isActive,
+      };
+      try {
+        if (existing == null) {
+          await widget.session.apiClient.createCoupon(payload);
+        } else {
+          await widget.session.apiClient.updateCoupon(existing['id'].toString(), payload);
+        }
+        await _load();
+      } on AdminApiException catch (e) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.message), backgroundColor: AppColors.coral),
+        );
+      }
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_isLoading && _subscriptions.isEmpty) {
-      return const AdminLoadingView(label: 'Loading subscription roster...');
+    if (_isLoading && _coupons.isEmpty) {
+      return const AdminLoadingView(label: 'Loading coupons...');
     }
     if (_error != null) {
       return AdminErrorBanner(message: _error!, onRetry: _load);
@@ -4067,62 +3551,372 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          'Subscriber Roster & Payment Verification (${_subscriptions.length})',
-          style: AppTypography.heading3,
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text('Coupons & Discounts (${_coupons.length})', style: AppTypography.heading3),
+            ElevatedButton.icon(
+              onPressed: () => _couponDialog(),
+              icon: const Icon(Icons.add, size: 16),
+              label: const Text('Create Coupon'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.brandPurple,
+                foregroundColor: Colors.white,
+              ),
+            ),
+          ],
         ),
         const SizedBox(height: AppSpacing.space4),
         Expanded(
-          child: _subscriptions.isEmpty
+          child: _coupons.isEmpty
               ? const AdminEmptyState(
-                  icon: Icons.calendar_month_outlined,
-                  title: 'No Subscriptions Found',
-                  subtitle: 'Customer subscriptions will appear here.',
+                  icon: Icons.local_offer_outlined,
+                  title: 'No Coupons Configured',
+                  subtitle: 'Create a coupon code for customer checkout discounts.',
                 )
               : ListView.separated(
-                  itemCount: _subscriptions.length,
+                  itemCount: _coupons.length,
                   separatorBuilder: (_, __) => const Divider(height: 1),
-                  itemBuilder: (ctx, idx) {
-                    final sub = _subscriptions[idx] as Map<String, dynamic>;
-                    final isPending = sub['paymentStatus'] == 'PENDING';
+                  itemBuilder: (_, idx) {
+                    final c = _coupons[idx] as Map<String, dynamic>;
+                    final active = c['isActive'] != false;
                     return ListTile(
-                      leading: const Icon(Icons.stars, color: AppColors.brandPurple),
                       title: Text(
-                        '${sub['subscriptionNumber']} — ${sub['plan']?['name']}',
+                        '${c['code']} — ${c['discountType'] == 'PERCENTAGE' ? '${c['discountValue']}% OFF' : '₹${c['discountValue']} OFF'}',
                         style: const TextStyle(fontWeight: FontWeight.bold),
                       ),
                       subtitle: Text(
-                        'Customer: ${sub['customer']?['fullName']} (${sub['customer']?['phone']}) | Status: ${sub['status']} | Prepaid: ₹${sub['prepaidAmount']}',
+                        'Min Order: ₹${c['minOrderAmount']} | Used: ${c['usedCount'] ?? 0}${c['usageLimit'] != null ? '/${c['usageLimit']}' : ''} | ${c['description'] ?? ''}',
                       ),
                       trailing: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          SaladovaNutritionBadge(
-                            text: (sub['paymentStatus'] ?? '').toString(),
+                          SaladovaNutritionBadge(text: active ? 'ACTIVE' : 'INACTIVE'),
+                          IconButton(
+                            icon: const Icon(Icons.edit_outlined, size: 18),
+                            onPressed: () => _couponDialog(existing: c),
                           ),
-                          if (isPending) ...[
-                            const SizedBox(width: 8),
-                            ElevatedButton(
-                              onPressed: () async {
-                                final messenger = ScaffoldMessenger.of(context);
-                                try {
-                                  await widget.session.apiClient
-                                      .activateSubscription(sub['id'].toString());
-                                  await _load();
-                                } on AdminApiException catch (e) {
-                                  if (!mounted) return;
-                                  messenger.showSnackBar(
-                                    SnackBar(content: Text(e.message)),
-                                  );
-                                }
-                              },
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: AppColors.electricLime,
-                                foregroundColor: AppColors.darkCharcoal,
-                              ),
-                              child: const Text('Verify & Activate'),
-                            ),
-                          ],
+                          IconButton(
+                            icon: const Icon(Icons.delete_outline, size: 18, color: AppColors.coral),
+                            onPressed: () async {
+                              await widget.session.apiClient.deleteCoupon(c['id'].toString());
+                              await _load();
+                            },
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+}
+
+class ShippingZonesScreen extends StatefulWidget {
+  final AdminSessionController session;
+  final int refreshToken;
+
+  const ShippingZonesScreen({
+    super.key,
+    required this.session,
+    this.refreshToken = 0,
+  });
+
+  @override
+  State<ShippingZonesScreen> createState() => _ShippingZonesScreenState();
+}
+
+class _ShippingZonesScreenState extends State<ShippingZonesScreen> {
+  List<dynamic> _zones = [];
+  bool _isLoading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(ShippingZonesScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.refreshToken != widget.refreshToken) _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _isLoading = true;
+      _error = null;
+    });
+    try {
+      final list = await widget.session.apiClient.getShippingZones();
+      if (!mounted) return;
+      setState(() {
+        _zones = list;
+        _isLoading = false;
+      });
+    } on AdminApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e.message;
+        _isLoading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = 'Unexpected error: $e';
+        _isLoading = false;
+      });
+    }
+  }
+
+  Future<void> _zoneDialog({Map<String, dynamic>? existing}) async {
+    final codeCtrl = TextEditingController(text: (existing?['code'] ?? '').toString());
+    final nameCtrl = TextEditingController(text: (existing?['name'] ?? '').toString());
+    final pinCtrl = TextEditingController(
+      text: ((existing?['pincodePrefixes'] as List?) ?? []).join(', '),
+    );
+    final statesCtrl = TextEditingController(
+      text: ((existing?['states'] as List?) ?? []).join(', '),
+    );
+    final feeCtrl = TextEditingController(text: (existing?['shippingFee'] ?? '49').toString());
+    final freeCtrl = TextEditingController(
+      text: (existing?['freeShippingThreshold'] ?? '499').toString(),
+    );
+    final minDaysCtrl = TextEditingController(text: (existing?['estimatedDaysMin'] ?? '2').toString());
+    final maxDaysCtrl = TextEditingController(text: (existing?['estimatedDaysMax'] ?? '5').toString());
+    bool isDefault = existing?['isDefault'] == true;
+    bool isActive = existing?['isActive'] != false;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text(existing == null ? 'Add Shipping Zone' : 'Edit ${existing['name']}'),
+          content: SizedBox(
+            width: 480,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: codeCtrl,
+                          enabled: existing == null,
+                          decoration: const InputDecoration(
+                            labelText: 'Zone Code *',
+                            hintText: 'e.g. SOUTH_ZONE',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        flex: 2,
+                        child: TextField(
+                          controller: nameCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Zone Name *',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: pinCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Pincode Prefixes (comma-separated)',
+                      hintText: 'e.g. 560, 561, 682',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: statesCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'States (comma-separated)',
+                      hintText: 'e.g. Karnataka, Kerala',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: feeCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Shipping Fee (₹)',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: TextField(
+                          controller: freeCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Free Shipping Above (₹)',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: minDaysCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Min Days',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: TextField(
+                          controller: maxDaysCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Max Days',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Default Fallback Zone'),
+                    value: isDefault,
+                    onChanged: (v) => setDialogState(() => isDefault = v),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Active'),
+                    value: isActive,
+                    onChanged: (v) => setDialogState(() => isActive = v),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.brandPurple,
+                foregroundColor: Colors.white,
+              ),
+              child: Text(existing == null ? 'Create Zone' : 'Save Zone'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (confirmed == true) {
+      final payload = <String, dynamic>{
+        if (existing == null) 'code': codeCtrl.text.trim().toUpperCase(),
+        'name': nameCtrl.text.trim(),
+        'pincodePrefixes': pinCtrl.text.split(',').map((s) => s.trim()).where((s) => s.isNotEmpty).toList(),
+        'states': statesCtrl.text.split(',').map((s) => s.trim()).where((s) => s.isNotEmpty).toList(),
+        'shippingFee': double.tryParse(feeCtrl.text) ?? 49.0,
+        'freeShippingThreshold': double.tryParse(freeCtrl.text) ?? 499.0,
+        'estimatedDaysMin': int.tryParse(minDaysCtrl.text) ?? 2,
+        'estimatedDaysMax': int.tryParse(maxDaysCtrl.text) ?? 5,
+        'isDefault': isDefault,
+        'isActive': isActive,
+      };
+      try {
+        if (existing == null) {
+          await widget.session.apiClient.createShippingZone(payload);
+        } else {
+          await widget.session.apiClient.updateShippingZone(existing['id'].toString(), payload);
+        }
+        await _load();
+      } on AdminApiException catch (e) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.message), backgroundColor: AppColors.coral),
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_isLoading && _zones.isEmpty) {
+      return const AdminLoadingView(label: 'Loading shipping zones...');
+    }
+    if (_error != null) {
+      return AdminErrorBanner(message: _error!, onRetry: _load);
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text('Shipping Zones & Charges (${_zones.length})', style: AppTypography.heading3),
+            ElevatedButton.icon(
+              onPressed: () => _zoneDialog(),
+              icon: const Icon(Icons.add_location_alt_outlined, size: 16),
+              label: const Text('Add Shipping Zone'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.brandPurple,
+                foregroundColor: Colors.white,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.space4),
+        Expanded(
+          child: _zones.isEmpty
+              ? const AdminEmptyState(
+                  icon: Icons.local_shipping_outlined,
+                  title: 'No Shipping Zones Configured',
+                  subtitle: 'Add shipping zones to configure regional rates and free-shipping thresholds.',
+                )
+              : ListView.separated(
+                  itemCount: _zones.length,
+                  separatorBuilder: (_, __) => const Divider(height: 1),
+                  itemBuilder: (_, idx) {
+                    final z = _zones[idx] as Map<String, dynamic>;
+                    final active = z['isActive'] != false;
+                    return ListTile(
+                      title: Text(
+                        '${z['name']} (${z['code']})${z['isDefault'] == true ? ' · DEFAULT' : ''}',
+                        style: const TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                      subtitle: Text(
+                        'Fee: ₹${z['shippingFee']} | Free above: ₹${z['freeShippingThreshold']} | ETA: ${z['estimatedDaysMin']}-${z['estimatedDaysMax']} days | Pincodes: ${((z['pincodePrefixes'] as List?) ?? []).join(', ')}',
+                      ),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          SaladovaNutritionBadge(text: active ? 'ACTIVE' : 'INACTIVE'),
+                          IconButton(
+                            icon: const Icon(Icons.edit_outlined, size: 18),
+                            onPressed: () => _zoneDialog(existing: z),
+                          ),
                         ],
                       ),
                     );

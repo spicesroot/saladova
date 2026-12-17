@@ -4,7 +4,6 @@ import '../../models/catalog_item.dart';
 import '../../services/customer_session_service.dart';
 import '../../widgets/hot_picks_product_card.dart';
 import '../../widgets/natural_product_card.dart';
-import '../product_customization_sheet.dart';
 import '../product_detail_sheet.dart';
 
 /// Saved Products screen backed by `GET /customer/saved-products`.
@@ -102,21 +101,17 @@ class _SavedProductsScreenState extends State<SavedProductsScreen> {
   }
 
   void _openProduct(CatalogProduct product) {
-    if (product.isCustomizable) {
-      showProductCustomizationSheet(context, product, widget.onAddToCart);
-    } else {
-      showModalBottomSheet(
-        context: context,
-        isScrollControlled: true,
-        backgroundColor: Colors.transparent,
-        builder: (_) => ProductDetailSheet(
-          product: product,
-          onAddToCart: widget.onAddToCart,
-          isSaved: true,
-          onToggleSave: () => _removeProduct(product),
-        ),
-      );
-    }
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => ProductDetailSheet(
+        product: product,
+        onAddToCart: widget.onAddToCart,
+        isSaved: true,
+        onToggleSave: () => _removeProduct(product),
+      ),
+    );
   }
 
   @override

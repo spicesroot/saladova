@@ -21,18 +21,14 @@ enum AdminNavSection {
   reports('/reports', 'Reports & Analytics', 'OVERVIEW'),
   products('/catalog/products', 'Products', 'PRODUCTS & CATALOG'),
   pricing('/catalog/pricing', 'Pricing', 'PRODUCTS & CATALOG'),
-  addons('/catalog/addons', 'Customize Your Salad', 'PRODUCTS & CATALOG'),
-  ingredientLibrary('/catalog/ingredient-library', 'Ingredients & Toppings', 'PRODUCTS & CATALOG'),
-  byos('/catalog/byos', 'Build Your Own Salad', 'PRODUCTS & CATALOG'),
-  websiteMedia('/catalog/website-media', 'Hero Banners', 'WEBSITE CONTENT'),
-  websiteSections('/catalog/website-sections', 'Main Category Sections', 'WEBSITE CONTENT'),
+  coupons('/catalog/coupons', 'Coupons & Discounts', 'CUSTOMERS & SALES'),
+  websiteMedia('/catalog/website-media', 'Hero & Promo Banners', 'WEBSITE CONTENT'),
+  websiteSections('/catalog/website-sections', 'Homepage Sections', 'WEBSITE CONTENT'),
   customers('/customers', 'Customer Directory', 'CUSTOMERS & SALES'),
-  orders('/orders', 'Orders & Fulfilment', 'CUSTOMERS & SALES'),
-  subscriptions('/subscriptions', 'Subscription Engine', 'CUSTOMERS & SALES'),
-  kitchen('/kitchen', 'Kitchen & Daily Batches', 'KITCHEN & LOGISTICS'),
-  inventory('/inventory', 'Inventory & Stock Alerts', 'KITCHEN & LOGISTICS'),
-  suppliers('/suppliers', 'Suppliers & Purchase Orders', 'KITCHEN & LOGISTICS'),
-  delivery('/delivery', 'Delivery Fleet Management', 'KITCHEN & LOGISTICS'),
+  orders('/orders', 'Orders & Shipments', 'CUSTOMERS & SALES'),
+  inventory('/inventory', 'Inventory & Stock Alerts', 'INVENTORY & LOGISTICS'),
+  suppliers('/suppliers', 'Suppliers & Purchase Orders', 'INVENTORY & LOGISTICS'),
+  shipping('/shipping', 'Shipping & Zones', 'INVENTORY & LOGISTICS'),
   notifications('/notifications', 'Notification Templates', 'GOVERNANCE'),
   access('/access', 'Admin Users & Audit Logs', 'GOVERNANCE');
 
@@ -48,19 +44,15 @@ enum AdminNavSection {
       AdminNavSection.dashboard ||
       AdminNavSection.customers ||
       AdminNavSection.orders ||
-      AdminNavSection.kitchen ||
       AdminNavSection.inventory ||
-      AdminNavSection.delivery =>
+      AdminNavSection.shipping =>
         true,
       AdminNavSection.reports ||
       AdminNavSection.products ||
       AdminNavSection.pricing ||
-      AdminNavSection.addons ||
-      AdminNavSection.ingredientLibrary ||
-      AdminNavSection.byos ||
+      AdminNavSection.coupons ||
       AdminNavSection.websiteMedia ||
       AdminNavSection.websiteSections ||
-      AdminNavSection.subscriptions ||
       AdminNavSection.suppliers ||
       AdminNavSection.notifications ||
       AdminNavSection.access =>

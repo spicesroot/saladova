@@ -281,43 +281,7 @@ class SaladovaApiClient {
     return json['data'] as List<dynamic>;
   }
 
-  // BYOS
-  Future<List<dynamic>> getByosConfig() async {
-    final res = await http.get(Uri.parse('$baseUrl/byos/config'), headers: _headers);
-    final json = jsonDecode(res.body);
-    return json['data'] as List<dynamic>;
-  }
-
-  Future<Map<String, dynamic>> getByosConfigBundle({String? platform}) async {
-    final uri = Uri.parse('$baseUrl/byos/config').replace(
-      queryParameters: (platform != null && platform.isNotEmpty)
-          ? {'platform': platform}
-          : null,
-    );
-    final res = await http.get(uri, headers: _headers);
-    final json = jsonDecode(res.body) as Map<String, dynamic>;
-    return {
-      'baseSaladPrice': (json['baseSaladPrice'] as num?)?.toDouble() ?? 249.0,
-      'categories': (json['data'] as List<dynamic>?) ?? <dynamic>[],
-    };
-  }
-
-  Future<Map<String, dynamic>> calculateByos(List<Map<String, dynamic>> selections) async {
-    final res = await http.post(
-      Uri.parse('$baseUrl/byos/calculate'),
-      headers: _headers,
-      body: jsonEncode({'selections': selections}),
-    );
-    return jsonDecode(res.body) as Map<String, dynamic>;
-  }
-
   // Delivery
-  Future<Map<String, dynamic>> getActiveKitchen() async {
-    final res = await http.get(Uri.parse('$baseUrl/delivery/active-kitchen'), headers: _headers);
-    final json = jsonDecode(res.body);
-    return json['data'] as Map<String, dynamic>;
-  }
-
   Future<DeliveryConfig> getDeliveryConfig() async {
     try {
       final res = await http.get(Uri.parse('$baseUrl/delivery/config'), headers: _headers);
@@ -349,158 +313,6 @@ class SaladovaApiClient {
       body: jsonEncode({'code': code, 'subtotal': subtotal}),
     );
     return jsonDecode(res.body) as Map<String, dynamic>;
-  }
-
-  // Subscriptions Engine
-  Future<List<dynamic>> getSubscriptionPlans() async {
-    final res = await http.get(Uri.parse('$baseUrl/subscriptions/plans'), headers: _headers);
-    final json = jsonDecode(res.body);
-    return json['data'] as List<dynamic>;
-  }
-
-  Future<List<dynamic>> getWellnessGoals() async {
-    final res = await http.get(Uri.parse('$baseUrl/subscriptions/wellness-goals'), headers: _headers);
-    final json = jsonDecode(res.body);
-    return (json['data'] as List<dynamic>?) ?? [];
-  }
-
-  Future<Map<String, dynamic>> calculateSubscriptionPrice(String planId, {String? couponCode}) async {
-    final res = await http.post(
-      Uri.parse('$baseUrl/subscriptions/calculate-price'),
-      headers: _headers,
-      body: jsonEncode({
-        'planId': planId,
-        if (couponCode != null) 'couponCode': couponCode,
-      }),
-    );
-    return jsonDecode(res.body) as Map<String, dynamic>;
-  }
-
-  Future<Map<String, dynamic>> previewSubscriptionSchedule(Map<String, dynamic> payload) async {
-    final res = await http.post(
-      Uri.parse('$baseUrl/subscriptions/preview-schedule'),
-      headers: _headers,
-      body: jsonEncode(payload),
-    );
-    return jsonDecode(res.body) as Map<String, dynamic>;
-  }
-
-  Future<Map<String, dynamic>> createSubscription(Map<String, dynamic> payload) async {
-    final res = await http.post(
-      Uri.parse('$baseUrl/subscriptions/create'),
-      headers: _headers,
-      body: jsonEncode(payload),
-    );
-    return jsonDecode(res.body) as Map<String, dynamic>;
-  }
-
-  Future<List<dynamic>> getCustomerSubscriptions() async {
-    final json = await _authorizedRequest(
-      () => http.get(
-        Uri.parse('$baseUrl/subscriptions/my-subscriptions'),
-        headers: _headers,
-      ),
-    );
-    return (json['data'] as List<dynamic>?) ?? [];
-  }
-
-  Future<Map<String, dynamic>> getSubscriptionSchedule(String subscriptionId) async {
-    return _authorizedRequest(
-      () => http.get(
-        Uri.parse('$baseUrl/subscriptions/$subscriptionId/schedule'),
-        headers: _headers,
-      ),
-    );
-  }
-
-  Future<Map<String, dynamic>> mutateSubscriptionDelivery(
-    String subscriptionId,
-    String dateStr,
-    String action, {
-    Map<String, dynamic>? newMealSnapshot,
-  }) async {
-    return _authorizedRequest(
-      () => http.patch(
-        Uri.parse('$baseUrl/subscriptions/$subscriptionId/deliveries/$dateStr'),
-        headers: _headers,
-        body: jsonEncode({
-          'action': action,
-          if (newMealSnapshot != null) 'newMealSnapshot': newMealSnapshot,
-        }),
-      ),
-    );
-  }
-
-  Future<Map<String, dynamic>> pauseSubscription(
-    String subscriptionId,
-    String startDate,
-    String endDate, {
-    String? reason,
-  }) async {
-    return _authorizedRequest(
-      () => http.post(
-        Uri.parse('$baseUrl/subscriptions/$subscriptionId/pause'),
-        headers: _headers,
-        body: jsonEncode({
-          'startDate': startDate,
-          'endDate': endDate,
-          if (reason != null) 'reason': reason,
-        }),
-      ),
-    );
-  }
-
-  Future<Map<String, dynamic>> resumeSubscription(String subscriptionId) async {
-    return _authorizedRequest(
-      () => http.post(
-        Uri.parse('$baseUrl/subscriptions/$subscriptionId/resume'),
-        headers: _headers,
-        body: jsonEncode({}),
-      ),
-    );
-  }
-
-  Future<Map<String, dynamic>> skipSubscriptionDelivery(
-    String subscriptionId,
-    String deliveryDate, {
-    String? reason,
-  }) async {
-    return _authorizedRequest(
-      () => http.post(
-        Uri.parse('$baseUrl/subscriptions/$subscriptionId/skip'),
-        headers: _headers,
-        body: jsonEncode({
-          'deliveryDate': deliveryDate,
-          if (reason != null) 'reason': reason,
-        }),
-      ),
-    );
-  }
-
-  Future<Map<String, dynamic>> getRenewalEligibility(String subscriptionId) async {
-    return _authorizedRequest(
-      () => http.get(
-        Uri.parse('$baseUrl/subscriptions/$subscriptionId/renewal-eligibility'),
-        headers: _headers,
-      ),
-    );
-  }
-
-  Future<Map<String, dynamic>> renewSubscription(
-    String subscriptionId, {
-    String? planId,
-    String? paymentMethod,
-  }) async {
-    return _authorizedRequest(
-      () => http.post(
-        Uri.parse('$baseUrl/subscriptions/$subscriptionId/renew'),
-        headers: _headers,
-        body: jsonEncode({
-          if (planId != null) 'planId': planId,
-          if (paymentMethod != null) 'paymentMethod': paymentMethod,
-        }),
-      ),
-    );
   }
 
   // Customer Address Book
@@ -572,6 +384,61 @@ class SaladovaApiClient {
     );
   }
 
+  // Standard Courier Shipping Quotes & Zones
+  Future<List<Map<String, dynamic>>> getShippingZones() async {
+    final json = await _authorizedRequest(
+      () => http.get(Uri.parse('$baseUrl/delivery/shipping-zones'), headers: _headers),
+    );
+    final raw = (json['data'] as List<dynamic>?) ?? [];
+    return raw.whereType<Map<String, dynamic>>().toList();
+  }
+
+  Future<Map<String, dynamic>> getShippingQuote({
+    String? pincode,
+    String? state,
+    double? subtotal,
+  }) async {
+    final query = <String, String>{};
+    if (pincode != null && pincode.trim().isNotEmpty) query['pincode'] = pincode.trim();
+    if (state != null && state.trim().isNotEmpty) query['state'] = state.trim();
+    if (subtotal != null) query['subtotal'] = subtotal.toStringAsFixed(2);
+    final uri = Uri.parse('$baseUrl/delivery/shipping-quote')
+        .replace(queryParameters: query.isEmpty ? null : query);
+    final json = await _authorizedRequest(() => http.get(uri, headers: _headers));
+    return (json['data'] as Map<String, dynamic>?) ?? {};
+  }
+
+  // Customer Order Cancellation & Return Request
+  Future<Map<String, dynamic>> cancelCustomerOrder(
+    String orderId, {
+    String? reason,
+  }) async {
+    final json = await _authorizedRequest(
+      () => http.post(
+        Uri.parse('$baseUrl/orders/$orderId/cancel'),
+        headers: _headers,
+        body: jsonEncode({
+          if (reason != null && reason.trim().isNotEmpty) 'reason': reason.trim(),
+        }),
+      ),
+    );
+    return (json['data'] as Map<String, dynamic>?) ?? {};
+  }
+
+  Future<Map<String, dynamic>> requestCustomerReturn(
+    String orderId, {
+    required String reason,
+  }) async {
+    final json = await _authorizedRequest(
+      () => http.post(
+        Uri.parse('$baseUrl/orders/$orderId/return-request'),
+        headers: _headers,
+        body: jsonEncode({'reason': reason.trim()}),
+      ),
+    );
+    return (json['data'] as Map<String, dynamic>?) ?? {};
+  }
+
   // Admin Subscriptions
   Future<Map<String, dynamic>> getAdminSubscriptionDashboard() async {
     final res = await http.get(Uri.parse('$baseUrl/admin/subscriptions/dashboard'), headers: _headers);
@@ -596,23 +463,6 @@ class SaladovaApiClient {
       body: jsonEncode({}),
     );
     return jsonDecode(res.body) as Map<String, dynamic>;
-  }
-
-  // Delivery Slots & Order Delivery Options
-  Future<List<dynamic>> getDeliverySlots() async {
-    final res = await http.get(Uri.parse('$baseUrl/delivery/slots'), headers: _headers);
-    final json = jsonDecode(res.body);
-    return (json['data'] as List<dynamic>?) ?? [];
-  }
-
-  Future<Map<String, dynamic>> getOrderDeliveryOptions({String? date}) async {
-    final query = <String, String>{};
-    if (date != null && date.isNotEmpty) query['date'] = date;
-    final uri = Uri.parse('$baseUrl/delivery/options')
-        .replace(queryParameters: query.isEmpty ? null : query);
-    final res = await http.get(uri, headers: _headers);
-    final json = jsonDecode(res.body);
-    return (json['data'] as Map<String, dynamic>?) ?? {};
   }
 
   // Orders

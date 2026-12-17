@@ -98,3 +98,15 @@ export class ValidateCouponDto {
   @Min(0)
   subtotal: number;
 }
+
+export class CancelOrderDto {
+  @IsOptional()
+  @IsString()
+  reason?: string;
+}
+
+export class RequestReturnDto {
+  @IsNotEmpty()
+  @IsString()
+  reason: string;
+}

@@ -21,33 +21,13 @@ class WebsiteFavoritesSection extends StatelessWidget {
 
   void _handleCategoryTap(WebsiteFavoriteCategoryItemConfig item) {
     final codeUpper = item.code.trim().toUpperCase();
-    if (item.destination == WebsiteFavoriteDestination.buildYourOwnSalad ||
-        codeUpper == 'BYOS' ||
-        codeUpper == 'BUILD_YOUR_OWN_SALAD') {
-      onSelectByos();
-      return;
-    }
-    if (codeUpper.isNotEmpty) {
+    if (codeUpper.isNotEmpty &&
+        codeUpper != 'BYOS' &&
+        codeUpper != 'BUILD_YOUR_OWN_SALAD') {
       onSelectFreshFoodCategory(codeUpper);
       return;
     }
-    switch (item.destination) {
-      case WebsiteFavoriteDestination.freshFoodSalads:
-        onSelectFreshFoodCategory('SALADS');
-        break;
-      case WebsiteFavoriteDestination.freshFoodBeverages:
-        onSelectFreshFoodCategory('BEVERAGES');
-        break;
-      case WebsiteFavoriteDestination.freshFoodSandwiches:
-        onSelectFreshFoodCategory('SANDWICHES');
-        break;
-      case WebsiteFavoriteDestination.freshFoodCategory:
-        onSelectFreshFoodCategory('SALADS');
-        break;
-      case WebsiteFavoriteDestination.buildYourOwnSalad:
-        onSelectByos();
-        break;
-    }
+    onSelectFreshFoodCategory('NATURAL_ALL');
   }
 
   @override

@@ -762,6 +762,64 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
               ],
             ),
           ),
+          if (order['shipmentStatus'] != null ||
+              order['courierName'] != null ||
+              order['trackingNumber'] != null ||
+              (order['returnStatus'] != null &&
+                  order['returnStatus'].toString() != 'NONE')) ...[
+            const SizedBox(height: 14),
+            _sectionCard(
+              title: 'SHIPPING & TRACKING',
+              child: Column(
+                children: [
+                  if (order['shipmentStatus'] != null)
+                    _row('Shipment Status', order['shipmentStatus'].toString()),
+                  if (order['courierName'] != null)
+                    _row('Courier', order['courierName'].toString()),
+                  if (order['trackingNumber'] != null)
+                    _row('AWB / Tracking #', order['trackingNumber'].toString()),
+                  if (order['trackingUrl'] != null &&
+                      order['trackingUrl'].toString().trim().isNotEmpty)
+                    _row('Tracking Link', order['trackingUrl'].toString()),
+                  if (order['returnStatus'] != null &&
+                      order['returnStatus'].toString() != 'NONE')
+                    _row('Return Status', order['returnStatus'].toString()),
+                ],
+              ),
+            ),
+          ],
+          if (status == 'RECEIVED' || status == 'CONFIRMED') ...[
+            const SizedBox(height: 14),
+            OutlinedButton.icon(
+              onPressed: () async {
+                await widget.apiClient.cancelCustomerOrder(
+                  widget.orderId,
+                  reason: 'Cancelled by customer',
+                );
+                await _loadDetail();
+              },
+              icon: const Icon(Icons.cancel_outlined, color: AppColors.error),
+              label: const Text(
+                'Cancel Order',
+                style: TextStyle(color: AppColors.error),
+              ),
+            ),
+          ],
+          if (status == 'DELIVERED' &&
+              (order['returnStatus']?.toString() ?? 'NONE') == 'NONE') ...[
+            const SizedBox(height: 14),
+            OutlinedButton.icon(
+              onPressed: () async {
+                await widget.apiClient.requestCustomerReturn(
+                  widget.orderId,
+                  reason: 'Customer requested return',
+                );
+                await _loadDetail();
+              },
+              icon: const Icon(Icons.assignment_return_outlined),
+              label: const Text('Request Return'),
+            ),
+          ],
         ],
       ),
     );

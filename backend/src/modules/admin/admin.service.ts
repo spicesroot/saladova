@@ -3,7 +3,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { InventoryService } from '../inventory/inventory.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { OperationsService } from '../operations/operations.service';
-import { SubscriptionsService } from '../subscriptions/subscriptions.service';
+import { DeliveryService } from '../delivery/delivery.service';
 import { ReportsService } from '../reports/reports.service';
 import {
   UpdateOrderStatusDto,
@@ -21,7 +21,7 @@ export class AdminService {
     private readonly inventoryService: InventoryService,
     private readonly notificationsService: NotificationsService,
     private readonly operationsService: OperationsService,
-    private readonly subscriptionsService: SubscriptionsService,
+    private readonly deliveryService: DeliveryService,
     private readonly reportsService: ReportsService,
   ) {}
 
@@ -49,11 +49,8 @@ export class AdminService {
     // Fetch shared datasets once (exact same filters) instead of repeating across panels
     const [
       sharedInventoryItems,
-      sharedScheduledSubsToday,
       sharedOrderMetrics,
       kitchenPanel,
-      deliveryDashboard,
-      subscriptionGroups,
       salesReport,
     ] = await Promise.all([
       safePanel('Inventory', () =>
@@ -63,59 +60,36 @@ export class AdminService {
           orderBy: { name: 'asc' },
         }),
       ),
-      safePanel('Scheduled Subscriptions Today', () =>
-        this.prisma.subscriptionDelivery.count({
-          where: {
-            deliveryDate: today,
-            status: { in: ['SCHEDULED', 'PREPARING'] },
-          },
-        }),
-      ),
       safePanel('Operations Metrics', async () => {
         const [
           totalOrdersToday,
-          activeSubscriptions,
           totalCustomers,
           totalProducts,
           revenueResult,
-          subRevenueResult,
         ] = await Promise.all([
           this.prisma.order.count({ where: { createdAt: { gte: today } } }),
-          this.prisma.subscription.count({ where: { status: 'ACTIVE' } }),
           this.prisma.customer.count({ where: { isActive: true } }),
           this.prisma.product.count({ where: { isActive: true } }),
           this.prisma.order.aggregate({
             _sum: { totalAmount: true },
             where: { paymentStatus: 'PAID', createdAt: { gte: today } },
           }),
-          this.prisma.subscription.aggregate({
-            _sum: { prepaidAmount: true },
-            where: { paymentStatus: 'PAID', createdAt: { gte: today } },
-          }),
         ]);
-        const dailyRevenue =
-          Number(revenueResult._sum.totalAmount ?? 0) +
-          Number(subRevenueResult._sum.prepaidAmount ?? 0);
+        const dailyRevenue = Number(revenueResult._sum.totalAmount ?? 0);
         return {
           totalOrdersToday,
           dailyRevenue: parseFloat(dailyRevenue.toFixed(2)),
-          activeSubscriptions,
+          activeSubscriptions: 0,
           totalCustomers,
           totalProducts,
         };
       }),
-      safePanel('Kitchen Dashboard', async () => {
-        const [kitchen, orderStatusGroups, batchesCount] = await Promise.all([
-          this.prisma.kitchen.findFirst({ where: { isActive: true } }),
-          this.prisma.order.groupBy({
-            by: ['status'],
-            where: { deliveryDate: today },
-            _count: { _all: true },
-          }),
-          this.prisma.kitchenPreparationBatch.count({
-            where: { batchDate: today },
-          }),
-        ]);
+      safePanel('Order Status Summary', async () => {
+        const orderStatusGroups = await this.prisma.order.groupBy({
+          by: ['status'],
+          where: { createdAt: { gte: today } },
+          _count: { _all: true },
+        });
         const statusCountMap = new Map<string, number>();
         let totalTodayOrders = 0;
         for (const row of orderStatusGroups) {
@@ -123,19 +97,7 @@ export class AdminService {
           totalTodayOrders += row._count._all;
         }
         return {
-          kitchen: kitchen
-            ? {
-                id: kitchen.id,
-                name: kitchen.name,
-                code: kitchen.code,
-                latitude: Number(kitchen.latitude),
-                longitude: Number(kitchen.longitude),
-                serviceRadiusKm: Number(kitchen.serviceRadiusKm),
-                dailyCapacityOrders: kitchen.dailyCapacityOrders,
-                openingTime: kitchen.openingTime,
-                closingTime: kitchen.closingTime,
-              }
-            : null,
+          kitchen: null,
           totalTodayOrders,
           receivedCount: statusCountMap.get('RECEIVED') ?? 0,
           confirmedCount: statusCountMap.get('CONFIRMED') ?? 0,
@@ -143,20 +105,9 @@ export class AdminService {
           readyDispatchCount: statusCountMap.get('READY_FOR_DISPATCH') ?? 0,
           dispatchedCount: statusCountMap.get('DISPATCHED') ?? 0,
           deliveredCount: statusCountMap.get('DELIVERED') ?? 0,
-          activeBatches: batchesCount,
+          activeBatches: 0,
         };
       }),
-      safePanel('Delivery Dashboard', () =>
-        this.operationsService.getDeliveryDashboard(),
-      ),
-      isOwnerAdmin
-        ? safePanel('Subscription Dashboard', () =>
-            this.prisma.subscription.groupBy({
-              by: ['status'],
-              _count: { _all: true },
-            }),
-          )
-        : Promise.resolve(null),
       isOwnerAdmin
         ? safePanel('Today Sales Report', () =>
             this.reportsService.getSalesReports({ range: 'today' }),
@@ -197,20 +148,18 @@ export class AdminService {
       lowStockAlerts = lowItems;
     }
 
-    const scheduledDeliveriesToday = sharedScheduledSubsToday ?? 0;
-
     const adminMetrics = sharedOrderMetrics
       ? {
           ...sharedOrderMetrics,
           lowStockCount: totalAlertCount,
-          scheduledDeliveriesToday,
+          scheduledDeliveriesToday: 0,
           timestamp: new Date().toISOString(),
         }
       : null;
 
     const kitchenDashboard = kitchenPanel
       ? {
-          kitchen: kitchenPanel.kitchen,
+          kitchen: null,
           metrics: {
             totalTodayOrders: kitchenPanel.totalTodayOrders,
             receivedCount: kitchenPanel.receivedCount,
@@ -219,31 +168,12 @@ export class AdminService {
             readyDispatchCount: kitchenPanel.readyDispatchCount,
             dispatchedCount: kitchenPanel.dispatchedCount,
             deliveredCount: kitchenPanel.deliveredCount,
-            scheduledSubsCount: scheduledDeliveriesToday,
-            activeBatches: kitchenPanel.activeBatches,
-            totalMealsToPrepare:
-              kitchenPanel.totalTodayOrders + scheduledDeliveriesToday,
+            scheduledSubsCount: 0,
+            activeBatches: 0,
+            totalMealsToPrepare: kitchenPanel.totalTodayOrders,
           },
         }
       : null;
-
-    let subscriptionDashboard: Record<string, any> | null = null;
-    if (isOwnerAdmin && subscriptionGroups) {
-      const counts = new Map<string, number>();
-      let total = 0;
-      for (const row of subscriptionGroups) {
-        counts.set(row.status, row._count._all);
-        total += row._count._all;
-      }
-      subscriptionDashboard = {
-        total,
-        active: counts.get('ACTIVE') ?? 0,
-        pendingPayment: counts.get('PENDING_PAYMENT') ?? 0,
-        paused: counts.get('PAUSED') ?? 0,
-        expired: counts.get('EXPIRED') ?? 0,
-        scheduledToday: scheduledDeliveriesToday,
-      };
-    }
 
     return {
       success: true,
@@ -252,9 +182,8 @@ export class AdminService {
         adminMetrics,
         inventoryValuation,
         lowStockAlerts,
-        deliveryDashboard:
-          (deliveryDashboard as any)?.data ?? deliveryDashboard ?? null,
-        subscriptionDashboard,
+        deliveryDashboard: null,
+        subscriptionDashboard: null,
         salesReport: (salesReport as any)?.data ?? salesReport ?? null,
         errors,
         timestamp: new Date().toISOString(),
@@ -268,19 +197,13 @@ export class AdminService {
 
     const [
       totalOrdersToday,
-      activeSubscriptions,
       totalCustomers,
       totalProducts,
       lowStockCount,
-      scheduledDeliveriesToday,
       revenueResult,
-      subRevenueResult,
     ] = await Promise.all([
       this.prisma.order.count({
         where: { createdAt: { gte: today } },
-      }),
-      this.prisma.subscription.count({
-        where: { status: 'ACTIVE' },
       }),
       this.prisma.customer.count({
         where: { isActive: true },
@@ -294,12 +217,6 @@ export class AdminService {
           availableStock: { lte: this.prisma.inventoryItem.fields.reorderLevel },
         },
       }),
-      this.prisma.subscriptionDelivery.count({
-        where: {
-          deliveryDate: today,
-          status: { in: ['SCHEDULED', 'PREPARING'] },
-        },
-      }),
       this.prisma.order.aggregate({
         _sum: { totalAmount: true },
         where: {
@@ -307,77 +224,21 @@ export class AdminService {
           createdAt: { gte: today },
         },
       }),
-      this.prisma.subscription.aggregate({
-        _sum: { prepaidAmount: true },
-        where: {
-          paymentStatus: 'PAID',
-          createdAt: { gte: today },
-        },
-      }),
     ]);
 
-    const dailyRevenue =
-      Number(revenueResult._sum.totalAmount ?? 0) + Number(subRevenueResult._sum.prepaidAmount ?? 0);
+    const dailyRevenue = Number(revenueResult._sum.totalAmount ?? 0);
 
     return {
       success: true,
       data: {
         totalOrdersToday,
         dailyRevenue: parseFloat(dailyRevenue.toFixed(2)),
-        activeSubscriptions,
+        activeSubscriptions: 0,
         totalCustomers,
         totalProducts,
         lowStockCount,
-        scheduledDeliveriesToday,
+        scheduledDeliveriesToday: 0,
         timestamp: new Date().toISOString(),
-      },
-    };
-  }
-
-  async getKitchenManifest(deliveryDateStr: string, slotId?: string) {
-    const targetDate = new Date(deliveryDateStr);
-    targetDate.setHours(0, 0, 0, 0);
-
-    const whereSubscription: any = {
-      deliveryDate: targetDate,
-      status: { in: ['SCHEDULED', 'PREPARING'] },
-    };
-    if (slotId) whereSubscription.deliverySlotId = slotId;
-
-    const subscriptionDeliveries = await this.prisma.subscriptionDelivery.findMany({
-      where: whereSubscription,
-      include: {
-        subscription: {
-          include: { customer: true, deliveryAddress: true },
-        },
-        deliverySlot: true,
-      },
-    });
-
-    const whereOrders: any = {
-      deliveryDate: targetDate,
-      status: { in: ['RECEIVED', 'CONFIRMED', 'QUEUED', 'PREPARING'] },
-    };
-    if (slotId) whereOrders.deliverySlotId = slotId;
-
-    const singleOrders = await this.prisma.order.findMany({
-      where: whereOrders,
-      include: {
-        items: true,
-        customer: true,
-        deliverySlot: true,
-        deliveryAddress: true,
-      },
-    });
-
-    return {
-      success: true,
-      data: {
-        targetDate: deliveryDateStr,
-        totalSubscriptionMeals: subscriptionDeliveries.length,
-        totalSingleOrders: singleOrders.length,
-        subscriptionDeliveries,
-        singleOrders,
       },
     };
   }
@@ -394,7 +255,6 @@ export class AdminService {
     const where: any = {};
     if (query?.status) where.status = query.status;
     if (query?.paymentStatus) where.paymentStatus = query.paymentStatus;
-    if (query?.slotId) where.deliverySlotId = query.slotId;
     if (query?.date) {
       const d = new Date(query.date);
       d.setHours(0, 0, 0, 0);
@@ -420,19 +280,18 @@ export class AdminService {
           id: true,
           orderNumber: true,
           status: true,
+          shipmentStatus: true,
+          courierName: true,
+          trackingNumber: true,
+          trackingUrl: true,
+          returnStatus: true,
           paymentStatus: true,
           paymentMethod: true,
           totalAmount: true,
           deliveryDate: true,
           createdAt: true,
           customer: { select: { fullName: true, phone: true } },
-          deliverySlot: { select: { name: true } },
           _count: { select: { items: true } },
-          deliveryAssignments: {
-            select: { deliveryPersonnel: { select: { name: true } } },
-            take: 1,
-            orderBy: { assignedAt: 'desc' },
-          },
         },
       }),
     ]);
@@ -450,13 +309,18 @@ export class AdminService {
           customerName: o.customer.fullName || 'Valued Customer',
           customerPhone: o.customer.phone,
           status: o.status,
+          shipmentStatus: o.shipmentStatus,
+          courierName: o.courierName,
+          trackingNumber: o.trackingNumber,
+          trackingUrl: o.trackingUrl,
+          returnStatus: o.returnStatus,
           paymentStatus: o.paymentStatus,
           paymentMethod: o.paymentMethod,
           totalAmount: Number(o.totalAmount),
-          deliveryDate: o.deliveryDate.toISOString().split('T')[0],
-          deliverySlot: o.deliverySlot.name,
+          deliveryDate: o.deliveryDate ? o.deliveryDate.toISOString().split('T')[0] : null,
+          deliverySlot: 'Standard Shipping',
           itemsCount: o._count.items,
-          assignedAgent: o.deliveryAssignments[0]?.deliveryPersonnel.name || null,
+          assignedAgent: null,
           createdAt: o.createdAt,
         })),
       },
@@ -468,14 +332,9 @@ export class AdminService {
       where: { id: orderId },
       include: {
         customer: true,
-        kitchen: true,
-        deliverySlot: true,
+        shippingZone: true,
         deliveryAddress: true,
         items: { include: { product: true } },
-        deliveryAssignments: {
-          include: { deliveryPersonnel: true, assignedBy: { select: { fullName: true } } },
-          orderBy: { assignedAt: 'desc' },
-        },
       },
     });
 
@@ -492,14 +351,12 @@ export class AdminService {
         order_number: string;
         status: string;
         customer_id: string;
-        delivery_slot_id: string;
         total_amount: any;
         delivery_date: Date;
-        kitchen_notes: string | null;
         allocated_inventory_at: Date | null;
         consumed_inventory_at: Date | null;
       }>>`
-        SELECT id, order_number, status, customer_id, delivery_slot_id, total_amount, delivery_date, kitchen_notes, allocated_inventory_at, consumed_inventory_at
+        SELECT id, order_number, status, customer_id, total_amount, delivery_date, allocated_inventory_at, consumed_inventory_at
         FROM orders
         WHERE id = ${orderId}::uuid
         FOR UPDATE
@@ -538,9 +395,8 @@ export class AdminService {
         where: { id: orderId },
         data: {
           status: dto.status as any,
-          kitchenNotes: dto.notes ? dto.notes : orderRow.kitchen_notes,
         },
-        include: { customer: true, deliverySlot: true },
+        include: { customer: true },
       });
 
       return {
@@ -551,8 +407,8 @@ export class AdminService {
         customerName: updated.customer.fullName || 'Valued Customer',
         customerPhone: updated.customer.phone,
         totalAmount: Number(orderRow.total_amount),
-        deliveryDate: orderRow.delivery_date.toISOString().split('T')[0],
-        slotName: updated.deliverySlot.name,
+        deliveryDate: orderRow.delivery_date ? orderRow.delivery_date.toISOString().split('T')[0] : '',
+        slotName: 'Standard Shipping',
       };
     });
 
@@ -564,6 +420,7 @@ export class AdminService {
       READY_FOR_DISPATCH: 'ORDER_READY_FOR_DISPATCH',
       DISPATCHED: 'ORDER_DISPATCHED',
       DELIVERED: 'ORDER_DELIVERED',
+      CANCELLED: 'ORDER_CANCELLED',
     };
 
     if (eventMap[dto.status]) {
@@ -604,6 +461,325 @@ export class AdminService {
       message: `Order #${transitionResult.orderNumber} status transitioned from ${transitionResult.previousStatus} to ${dto.status}.`,
       order: transitionResult.updated,
     };
+  }
+
+  async updateOrderShipment(
+    orderId: string,
+    body: {
+      courierName?: string;
+      trackingNumber?: string;
+      trackingUrl?: string;
+      shipmentStatus?: string;
+      estimatedDeliveryDate?: string;
+    },
+    adminUserId: string,
+  ) {
+    const existing = await this.prisma.order.findUnique({
+      where: { id: orderId },
+      include: { customer: true },
+    });
+    if (!existing) throw new NotFoundException('Order not found.');
+
+    const nextShipmentStatus = (body.shipmentStatus ?? existing.shipmentStatus) as any;
+    let nextOrderStatus = existing.status;
+    let shippedAt = existing.shippedAt;
+    let deliveredAt = existing.deliveredAt;
+
+    if (['SHIPPED', 'IN_TRANSIT', 'OUT_FOR_DELIVERY'].includes(nextShipmentStatus)) {
+      nextOrderStatus = 'DISPATCHED';
+      shippedAt = shippedAt ?? new Date();
+    } else if (nextShipmentStatus === 'DELIVERED') {
+      nextOrderStatus = 'DELIVERED';
+      deliveredAt = deliveredAt ?? new Date();
+    } else if (nextShipmentStatus === 'CANCELLED') {
+      nextOrderStatus = 'CANCELLED';
+    }
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      if (['DISPATCHED', 'DELIVERED'].includes(nextOrderStatus)) {
+        await this.inventoryService.consumeOrderInventory(orderId, adminUserId, tx);
+      }
+      return tx.order.update({
+        where: { id: orderId },
+        data: {
+          ...(body.courierName !== undefined ? { courierName: body.courierName.trim() } : {}),
+          ...(body.trackingNumber !== undefined ? { trackingNumber: body.trackingNumber.trim() } : {}),
+          ...(body.trackingUrl !== undefined ? { trackingUrl: body.trackingUrl.trim() } : {}),
+          ...(body.estimatedDeliveryDate !== undefined
+            ? {
+                estimatedDeliveryDate: body.estimatedDeliveryDate
+                  ? new Date(body.estimatedDeliveryDate)
+                  : null,
+              }
+            : {}),
+          shipmentStatus: nextShipmentStatus,
+          status: nextOrderStatus,
+          shippedAt,
+          deliveredAt,
+        },
+        include: { items: true, deliveryAddress: true, shippingZone: true },
+      });
+    });
+
+    if (nextShipmentStatus === 'SHIPPED' || nextShipmentStatus === 'DELIVERED') {
+      try {
+        await this.notificationsService.dispatchNotification(
+          nextShipmentStatus === 'DELIVERED' ? 'ORDER_DELIVERED' : 'ORDER_DISPATCHED',
+          {
+            orderNumber: updated.orderNumber,
+            courierName: updated.courierName,
+            trackingNumber: updated.trackingNumber,
+            status: updated.status,
+            customerPhone: existing.customer?.phone,
+          },
+          existing.customerId,
+          existing.customer?.phone,
+        );
+      } catch {}
+    }
+
+    await this.prisma.auditLog.create({
+      data: {
+        adminUserId,
+        action: 'UPDATE_ORDER_SHIPMENT',
+        resourceType: 'ORDER',
+        resourceId: orderId,
+        diffJson: body as any,
+      },
+    });
+
+    return { success: true, message: 'Shipment details updated.', data: updated };
+  }
+
+  async resolveOrderReturn(
+    orderId: string,
+    body: { returnStatus: string; restockItems?: boolean; notes?: string },
+    adminUserId: string,
+  ) {
+    const existing = await this.prisma.order.findUnique({
+      where: { id: orderId },
+      include: { items: true, customer: true },
+    });
+    if (!existing) throw new NotFoundException('Order not found.');
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      if (
+        body.returnStatus === 'RECEIVED_RESTOCKED' &&
+        body.restockItems !== false &&
+        existing.returnStatus !== 'RECEIVED_RESTOCKED'
+      ) {
+        for (const item of existing.items) {
+          if (!item.productId) continue;
+          const prod = await tx.product.findUnique({
+            where: { id: item.productId },
+            include: {
+              recipes: {
+                where: { isActive: true },
+                include: { ingredients: { include: { inventoryItem: true } } },
+                take: 1,
+              },
+            },
+          });
+          if (!prod) continue;
+
+          const recipeIngredients = prod.recipes?.[0]?.ingredients ?? [];
+          if (recipeIngredients.length > 0) {
+            for (const ing of recipeIngredients) {
+              const invItem = ing.inventoryItem;
+              if (!invItem || !invItem.isActive) continue;
+              const qty = Number(ing.quantityPerPortion) * Number(item.quantity);
+              const prev = Number(invItem.currentStock);
+              const next = prev + qty;
+              const avail = Number(invItem.availableStock) + qty;
+              await tx.inventoryItem.update({
+                where: { id: invItem.id },
+                data: { currentStock: next, availableStock: avail },
+              });
+              await tx.inventoryMovement.create({
+                data: {
+                  inventoryItemId: invItem.id,
+                  movementType: 'STOCK_ADJUSTMENT',
+                  quantity: qty,
+                  unitOfMeasure: invItem.unitOfMeasure,
+                  previousStock: prev,
+                  newStock: next,
+                  referenceType: 'ORDER_RETURN',
+                  referenceId: existing.orderNumber,
+                  reason: `Restocked from returned Order #${existing.orderNumber}`,
+                  adminUserId,
+                },
+              });
+            }
+          } else {
+            const invItem = await tx.inventoryItem.findFirst({
+              where: {
+                OR: [
+                  { sku: prod.sku },
+                  { sku: `INV-${prod.sku}` },
+                  { sku: (prod.sku ?? '').replace('SPICES-', 'INV-SPICES-') },
+                ],
+                isActive: true,
+              },
+            });
+            if (invItem) {
+              const qty = Number(item.quantity);
+              const prev = Number(invItem.currentStock);
+              const next = prev + qty;
+              const avail = Number(invItem.availableStock) + qty;
+              await tx.inventoryItem.update({
+                where: { id: invItem.id },
+                data: { currentStock: next, availableStock: avail },
+              });
+              await tx.inventoryMovement.create({
+                data: {
+                  inventoryItemId: invItem.id,
+                  movementType: 'STOCK_ADJUSTMENT',
+                  quantity: qty,
+                  unitOfMeasure: invItem.unitOfMeasure,
+                  previousStock: prev,
+                  newStock: next,
+                  referenceType: 'ORDER_RETURN',
+                  referenceId: existing.orderNumber,
+                  reason: `Restocked from returned Order #${existing.orderNumber}`,
+                  adminUserId,
+                },
+              });
+            }
+          }
+        }
+      }
+
+      return tx.order.update({
+        where: { id: orderId },
+        data: {
+          returnStatus: body.returnStatus as any,
+          ...(body.returnStatus === 'RECEIVED_RESTOCKED'
+            ? { shipmentStatus: 'RETURNED' }
+            : {}),
+          ...(body.returnStatus === 'REFUNDED'
+            ? { paymentStatus: 'REFUNDED', returnResolvedAt: new Date() }
+            : {}),
+          ...(['APPROVED', 'REJECTED', 'RECEIVED_RESTOCKED'].includes(body.returnStatus)
+            ? { returnResolvedAt: new Date() }
+            : {}),
+        },
+        include: { items: true, deliveryAddress: true, shippingZone: true },
+      });
+    });
+
+    await this.prisma.auditLog.create({
+      data: {
+        adminUserId,
+        action: 'RESOLVE_ORDER_RETURN',
+        resourceType: 'ORDER',
+        resourceId: orderId,
+        diffJson: body as any,
+      },
+    });
+
+    return { success: true, message: 'Order return status updated.', data: updated };
+  }
+
+  async getCoupons() {
+    return this.prisma.coupon.findMany({ orderBy: { createdAt: 'desc' } });
+  }
+
+  async createCoupon(dto: any, adminUserId: string) {
+    const code = String(dto.code ?? '').trim().toUpperCase();
+    if (!code) throw new BadRequestException('Coupon code is required.');
+    const existing = await this.prisma.coupon.findUnique({ where: { code } });
+    if (existing) throw new BadRequestException(`Coupon "${code}" already exists.`);
+
+    const created = await this.prisma.coupon.create({
+      data: {
+        code,
+        description: dto.description?.toString().trim() || null,
+        discountType: dto.discountType === 'FIXED' ? 'FIXED' : 'PERCENTAGE',
+        discountValue: Number(dto.discountValue ?? 0),
+        minOrderAmount: Number(dto.minOrderAmount ?? 0),
+        maxDiscountAmount:
+          dto.maxDiscountAmount !== undefined && dto.maxDiscountAmount !== null && dto.maxDiscountAmount !== ''
+            ? Number(dto.maxDiscountAmount)
+            : null,
+        usageLimit:
+          dto.usageLimit !== undefined && dto.usageLimit !== null && dto.usageLimit !== ''
+            ? Number(dto.usageLimit)
+            : null,
+        startsAt: dto.startsAt ? new Date(dto.startsAt) : null,
+        expiresAt: dto.expiresAt ? new Date(dto.expiresAt) : null,
+        isActive: dto.isActive !== false,
+      },
+    });
+    await this.prisma.auditLog.create({
+      data: {
+        adminUserId,
+        action: 'CREATE_COUPON',
+        resourceType: 'COUPON',
+        resourceId: created.id,
+        diffJson: { code },
+      },
+    });
+    return created;
+  }
+
+  async updateCoupon(id: string, dto: any, adminUserId: string) {
+    const existing = await this.prisma.coupon.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException('Coupon not found.');
+    const updated = await this.prisma.coupon.update({
+      where: { id },
+      data: {
+        ...(dto.description !== undefined ? { description: dto.description } : {}),
+        ...(dto.discountType !== undefined ? { discountType: dto.discountType } : {}),
+        ...(dto.discountValue !== undefined ? { discountValue: Number(dto.discountValue) } : {}),
+        ...(dto.minOrderAmount !== undefined ? { minOrderAmount: Number(dto.minOrderAmount) } : {}),
+        ...(dto.maxDiscountAmount !== undefined
+          ? { maxDiscountAmount: dto.maxDiscountAmount === null || dto.maxDiscountAmount === '' ? null : Number(dto.maxDiscountAmount) }
+          : {}),
+        ...(dto.usageLimit !== undefined
+          ? { usageLimit: dto.usageLimit === null || dto.usageLimit === '' ? null : Number(dto.usageLimit) }
+          : {}),
+        ...(dto.startsAt !== undefined ? { startsAt: dto.startsAt ? new Date(dto.startsAt) : null } : {}),
+        ...(dto.expiresAt !== undefined ? { expiresAt: dto.expiresAt ? new Date(dto.expiresAt) : null } : {}),
+        ...(dto.isActive !== undefined ? { isActive: Boolean(dto.isActive) } : {}),
+      },
+    });
+    await this.prisma.auditLog.create({
+      data: {
+        adminUserId,
+        action: 'UPDATE_COUPON',
+        resourceType: 'COUPON',
+        resourceId: id,
+        diffJson: dto as any,
+      },
+    });
+    return updated;
+  }
+
+  async deleteCoupon(id: string, adminUserId: string) {
+    const existing = await this.prisma.coupon.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException('Coupon not found.');
+    await this.prisma.coupon.delete({ where: { id } });
+    await this.prisma.auditLog.create({
+      data: {
+        adminUserId,
+        action: 'DELETE_COUPON',
+        resourceType: 'COUPON',
+        resourceId: id,
+        diffJson: { code: existing.code },
+      },
+    });
+  }
+
+  async getShippingZones() {
+    return this.deliveryService.getShippingZones(true);
+  }
+
+  async createShippingZone(dto: any) {
+    return this.deliveryService.createShippingZone(dto);
+  }
+
+  async updateShippingZone(id: string, dto: any) {
+    return this.deliveryService.updateShippingZone(id, dto);
   }
 
   // -------------------------------------------------------------

@@ -16,12 +16,6 @@ export class ReportsController {
     return { success: true, data };
   }
 
-  @Get('subscriptions')
-  async getSubscriptionReports(@Query() query: ReportQueryDto) {
-    const data = await this.reportsService.getSubscriptionReports(query);
-    return { success: true, data };
-  }
-
   @Get('products')
   async getProductReports(@Query() query: ReportQueryDto) {
     const data = await this.reportsService.getProductReports(query);
@@ -31,12 +25,6 @@ export class ReportsController {
   @Get('inventory')
   async getInventoryReports() {
     const data = await this.reportsService.getInventoryReports();
-    return { success: true, data };
-  }
-
-  @Get('kitchen')
-  async getKitchenReports(@Query() query: ReportQueryDto) {
-    const data = await this.reportsService.getKitchenReports(query);
     return { success: true, data };
   }
 

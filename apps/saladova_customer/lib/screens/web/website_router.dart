@@ -1,10 +1,8 @@
 import 'package:flutter/material.dart';
 import 'website_account_and_info_pages.dart';
-import 'website_byos_page.dart';
 import 'website_catalog_pages.dart';
 import 'website_commerce_pages.dart';
 import 'website_product_detail_page.dart';
-import 'website_subscriptions_page.dart';
 
 /// Centralized Website URL Router supporting clean paths, dynamic params
 /// (`/products/:slug`, `/orders/:id`), browser Back/Forward, direct URL refresh,
@@ -41,24 +39,7 @@ class WebsiteRouter {
         );
 
       // Categories
-      case '/salads':
-        return page(const WebsiteCategoryPage(
-          key: ValueKey('/salads'),
-          categoryCode: 'SALADS',
-          routeName: '/salads',
-        ));
-      case '/beverages':
-        return page(const WebsiteCategoryPage(
-          key: ValueKey('/beverages'),
-          categoryCode: 'BEVERAGES',
-          routeName: '/beverages',
-        ));
-      case '/sandwiches':
-        return page(const WebsiteCategoryPage(
-          key: ValueKey('/sandwiches'),
-          categoryCode: 'SANDWICHES',
-          routeName: '/sandwiches',
-        ));
+      case '/products':
       case '/natural-products':
         return page(const WebsiteCategoryPage(
           key: ValueKey('/natural-products'),
@@ -94,12 +75,6 @@ class WebsiteRouter {
           routeName: '/natural-products/oil',
         ));
 
-      // Dedicated Experiences
-      case '/subscriptions':
-        return page(const WebsiteSubscriptionsPage());
-      case '/build-your-own-salad':
-        return page(const WebsiteByosPage());
-
       // Cart, Checkout & Login
       case '/cart':
         return page(const WebsiteCartPage());
@@ -115,8 +90,6 @@ class WebsiteRouter {
         return page(const WebsiteAccountPage(activeSection: 'overview'));
       case '/account/profile':
         return page(const WebsiteAccountPage(activeSection: 'profile'));
-      case '/account/subscriptions':
-        return page(const WebsiteAccountPage(activeSection: 'subscriptions'));
       case '/account/orders':
         return page(const WebsiteAccountPage(activeSection: 'orders'));
       case '/account/addresses':

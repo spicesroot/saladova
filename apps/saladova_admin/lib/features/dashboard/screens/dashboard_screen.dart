@@ -161,7 +161,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Widget _buildCommandHeader(DashboardSnapshot snap) {
-    final kitchen = snap.kitchen;
     final syncedTime =
         '${snap.loadedAt.hour.toString().padLeft(2, '0')}:${snap.loadedAt.minute.toString().padLeft(2, '0')}';
 
@@ -208,9 +207,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         ),
                         const SizedBox(width: 6),
                         Text(
-                          kitchen != null
-                              ? '${kitchen.name} (${kitchen.code})'
-                              : 'No active kitchen configured',
+                          'E-Commerce Storefront',
                           style: AppTypography.caption.copyWith(
                             color: AppColors.electricLime,
                             fontWeight: FontWeight.w600,
@@ -232,7 +229,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
               const SizedBox(height: 4),
               Text(
-                'Live order flow, kitchen utilization, inventory health, and fleet status.',
+                'Live order flow, inventory health, shipping zones, and fulfilment status.',
                 style: AppTypography.bodyBase.copyWith(
                   color: const Color(0xFFD6CEE8),
                 ),
@@ -321,7 +318,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final km = snap.kitchenMetrics ?? {};
     final am = snap.adminMetrics ?? {};
     final val = snap.inventoryValuation ?? {};
-    final sub = snap.subscriptionDashboard ?? {};
     final salesSummary =
         (snap.salesReport?['summary'] as Map<String, dynamic>?) ?? {};
 
@@ -333,14 +329,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
         (salesSummary['totalRevenue'] ?? am['dailyRevenue'] ?? 0) as num;
     final bookedSales = (salesSummary['grossBookedRevenue'] ?? 0) as num;
     final pendingSales = (salesSummary['pendingCollectionRevenue'] ?? 0) as num;
-
-    final activeSubs =
-        (sub['active'] ?? am['activeSubscriptions'] ?? 0) as num;
-    final scheduledSubsToday =
-        (sub['scheduledToday'] ?? km['scheduledSubsCount'] ?? 0) as num;
-
-    final capacityMeals = (km['totalMealsToPrepare'] ?? 0) as num;
-    final maxCapacity = snap.kitchen?.dailyCapacityOrders ?? 0;
 
     final pendingOrders = ((km['receivedCount'] ?? 0) as num) +
         ((km['confirmedCount'] ?? 0) as num) +
@@ -375,34 +363,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
           badgeTone: AdminBadgeTone.success,
           onTap: () => context.go(AdminNavSection.reports.routePath),
         ),
-      AdminKpiCard(
-        label: role.isOwnerAdmin ? 'Active Subscriptions' : 'Scheduled Sub Meals',
-        value: role.isOwnerAdmin
-            ? activeSubs.toString()
-            : scheduledSubsToday.toString(),
-        subtitle: '$scheduledSubsToday meals scheduled today',
-        icon: Icons.calendar_month_outlined,
-        accentColor: AppColors.digitalLavender,
-        badgeText: activeSubs > 0 ? 'Active' : '0 Active',
-        badgeTone:
-            activeSubs > 0 ? AdminBadgeTone.info : AdminBadgeTone.neutral,
-        onTap: role.isOwnerAdmin
-            ? () => context.go(AdminNavSection.subscriptions.routePath)
-            : () => context.go(AdminNavSection.kitchen.routePath),
-      ),
-      AdminKpiCard(
-        label: 'Kitchen Capacity',
-        value: maxCapacity > 0 ? '$capacityMeals / $maxCapacity' : '$capacityMeals',
-        subtitle: maxCapacity > 0
-            ? '${((capacityMeals / maxCapacity) * 100).clamp(0, 999).toStringAsFixed(0)}% utilized today'
-            : 'No active kitchen capacity set',
-        icon: Icons.soup_kitchen_outlined,
-        accentColor: AppColors.coral,
-        badgeText: snap.kitchen != null ? 'Active' : 'Unset',
-        badgeTone:
-            snap.kitchen != null ? AdminBadgeTone.success : AdminBadgeTone.warning,
-        onTap: () => context.go(AdminNavSection.kitchen.routePath),
-      ),
       AdminKpiCard(
         label: 'Pending Orders',
         value: pendingOrders.toString(),
@@ -462,12 +422,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
         alert: false,
       ),
       (
-        label: 'Kitchen & Batches',
-        icon: Icons.soup_kitchen_outlined,
-        route: AdminNavSection.kitchen.routePath,
-        alert: false,
-      ),
-      (
         label: lowStockCount > 0
             ? 'Inventory ($lowStockCount Alerts)'
             : 'Inventory & Stock',
@@ -475,12 +429,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
         route: AdminNavSection.inventory.routePath,
         alert: lowStockCount > 0,
       ),
-      (
-        label: 'Delivery Fleet',
-        icon: Icons.local_shipping_outlined,
-        route: AdminNavSection.delivery.routePath,
-        alert: false,
-      ),
+      if (role.isOwnerAdmin)
+        (
+          label: 'Shipping Zones',
+          icon: Icons.local_shipping_outlined,
+          route: AdminNavSection.shipping.routePath,
+          alert: false,
+        ),
+      if (role.isOwnerAdmin)
+        (
+          label: 'Coupons & Promos',
+          icon: Icons.local_offer_outlined,
+          route: AdminNavSection.coupons.routePath,
+          alert: false,
+        ),
       (
         label: 'Customers',
         icon: Icons.people_outline_rounded,
@@ -557,70 +519,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
           spacing: 16,
           runSpacing: 16,
           children: [
-            SizedBox(width: panelWidth, child: _buildKitchenActivityPanel(context, snap)),
             SizedBox(width: panelWidth, child: _buildOrderStatusPanel(context, snap)),
             SizedBox(width: panelWidth, child: _buildInventoryAlertsPanel(context, snap)),
-            SizedBox(width: panelWidth, child: _buildDeliveryOverviewPanel(context, snap)),
           ],
         );
       },
-    );
-  }
-
-  Widget _buildKitchenActivityPanel(BuildContext context, DashboardSnapshot snap) {
-    final km = snap.kitchenMetrics ?? {};
-    final meals = (km['totalMealsToPrepare'] ?? 0) as num;
-    final capacity = snap.kitchen?.dailyCapacityOrders ?? 0;
-    final ratio = capacity > 0 ? (meals / capacity).clamp(0.0, 1.0).toDouble() : 0.0;
-
-    return AdminSurfaceCard(
-      title: 'Kitchen Activity',
-      subtitle: snap.kitchen != null
-          ? '${snap.kitchen!.openingTime} – ${snap.kitchen!.closingTime} operating hours'
-          : 'No active kitchen configured',
-      trailing: TextButton(
-        onPressed: () => context.go(AdminNavSection.kitchen.routePath),
-        child: const Text('Open Kitchen'),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Daily Capacity Utilization',
-                style: AppTypography.bodySmall.copyWith(
-                  color: AdminColors.textSecondary,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              Text(
-                capacity > 0 ? '$meals / $capacity meals' : '$meals meals',
-                style: AppTypography.bodySmall.copyWith(
-                  color: AdminColors.textPrimary,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(999),
-            child: LinearProgressIndicator(
-              value: ratio,
-              minHeight: 8,
-              backgroundColor: AdminColors.surfaceSubtle,
-              color: ratio > 0.85 ? AdminColors.errorText : AdminColors.primary,
-            ),
-          ),
-          const SizedBox(height: 16),
-          _SummaryRow('Total Today Orders', '${km['totalTodayOrders'] ?? 0}'),
-          _SummaryRow('Scheduled Subscriptions', '${km['scheduledSubsCount'] ?? 0}'),
-          _SummaryRow('Active Prep Batches', '${km['activeBatches'] ?? 0}'),
-          _SummaryRow('Ready for Dispatch', '${km['readyDispatchCount'] ?? 0}'),
-        ],
-      ),
     );
   }
 
@@ -754,77 +657,4 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  Widget _buildDeliveryOverviewPanel(
-      BuildContext context, DashboardSnapshot snap) {
-    final delivery = snap.deliveryDashboard;
-    final metrics =
-        (delivery?['metrics'] as Map<String, dynamic>?) ?? const {};
-
-    return AdminSurfaceCard(
-      title: 'Delivery Overview',
-      subtitle: 'Active riders and today\'s dispatch status',
-      trailing: TextButton(
-        onPressed: () => context.go(AdminNavSection.delivery.routePath),
-        child: const Text('Fleet Details'),
-      ),
-      child: delivery == null
-          ? const Column(
-              children: [
-                AdminSkeletonBox(height: 16),
-                SizedBox(height: 10),
-                AdminSkeletonBox(height: 16),
-                SizedBox(height: 10),
-                AdminSkeletonBox(height: 16),
-              ],
-            )
-          : Column(
-              children: [
-                _SummaryRow('Ready for Dispatch', '${metrics['readyOrders'] ?? 0}'),
-                _SummaryRow('Assigned Deliveries', '${metrics['assignedDeliveries'] ?? 0}'),
-                _SummaryRow('Out for Delivery', '${metrics['outForDelivery'] ?? 0}'),
-                _SummaryRow('Delivered Today', '${metrics['deliveredToday'] ?? 0}'),
-                _SummaryRow('Active Personnel', '${metrics['activePersonnel'] ?? 0}'),
-                if (((metrics['failedDeliveries'] ?? 0) as num) > 0)
-                  _SummaryRow(
-                    'Failed Deliveries',
-                    '${metrics['failedDeliveries']}',
-                    isAlert: true,
-                  ),
-              ],
-            ),
-    );
-  }
-}
-
-class _SummaryRow extends StatelessWidget {
-  final String label;
-  final String value;
-  final bool isAlert;
-
-  const _SummaryRow(this.label, this.value, {this.isAlert = false});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 5),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(
-            label,
-            style: AppTypography.bodyBase.copyWith(
-              color: isAlert ? AdminColors.errorText : AdminColors.textSecondary,
-            ),
-          ),
-          Text(
-            value,
-            style: AppTypography.bodyBase.copyWith(
-              fontWeight: FontWeight.w700,
-              color: isAlert ? AdminColors.errorText : AdminColors.textPrimary,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 }

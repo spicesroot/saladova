@@ -94,19 +94,57 @@ export class NotificationsService {
       };
     }
 
-    // Create delivery log (development environment uses verified FAST2SMS / SYSTEM_STUB abstraction)
+    const targetPhone = recipientPhone || payload.customerPhone || '';
+    const targetEmail = recipientEmail || payload.customerEmail || null;
+
+    let provider = 'SYSTEM_LOG_STUB';
+    let providerReference = `LOG-${Date.now().toString().slice(-8)}`;
+    let status: 'SENT' | 'FAILED' = 'SENT';
+    let errorMessage: string | null = null;
+
+    const fast2SmsKey = (process.env.FAST2SMS_API_KEY ?? '').trim();
+    if (fast2SmsKey && targetPhone && template.channel === 'SMS') {
+      try {
+        const res = await fetch('https://www.fast2sms.com/dev/bulkV2', {
+          method: 'POST',
+          headers: {
+            authorization: fast2SmsKey,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            route: 'q',
+            message: `${title}: ${message}`,
+            language: 'english',
+            numbers: targetPhone.replace(/[^0-9]/g, '').slice(-10),
+          }),
+        });
+        const data = (await res.json().catch(() => ({}))) as Record<string, any>;
+        provider = 'FAST2SMS';
+        providerReference = String(data.request_id ?? providerReference);
+        if (!res.ok) {
+          status = 'FAILED';
+          errorMessage = String(data.message ?? `HTTP ${res.status}`);
+        }
+      } catch (err: any) {
+        provider = 'FAST2SMS';
+        status = 'FAILED';
+        errorMessage = err?.message ? String(err.message) : 'Fast2SMS request failed';
+      }
+    }
+
     const log = await this.prisma.notificationLog.create({
       data: {
         eventCode,
-        recipientPhone: recipientPhone || payload.customerPhone || '9876540001',
-        recipientEmail: recipientEmail || payload.customerEmail || null,
+        recipientPhone: targetPhone || 'N/A',
+        recipientEmail: targetEmail,
         customerId: customerId || null,
         channel: template.channel,
         title,
         message,
-        status: 'SENT',
-        provider: 'FAST2SMS_STUB',
-        providerReference: `F2S-${Date.now().toString().slice(-8)}`,
+        status,
+        provider,
+        providerReference,
+        errorMessage,
         idempotencyKey,
       },
     });

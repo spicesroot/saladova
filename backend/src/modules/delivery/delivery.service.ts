@@ -21,23 +21,17 @@ export class DeliveryService {
   constructor(private readonly prisma: PrismaService) {}
 
   async getDeliveryConfig() {
-    const [settings, activeKitchen] = await Promise.all([
-      this.prisma.platformSetting.findMany({
-        where: {
-          key: {
-            in: [
-              DELIVERY_SETTING_KEYS.RADIUS_ENABLED,
-              DELIVERY_SETTING_KEYS.RADIUS_KM,
-              DELIVERY_SETTING_KEYS.CHARGE_AMOUNT,
-            ],
-          },
+    const settings = await this.prisma.platformSetting.findMany({
+      where: {
+        key: {
+          in: [
+            DELIVERY_SETTING_KEYS.RADIUS_ENABLED,
+            DELIVERY_SETTING_KEYS.RADIUS_KM,
+            DELIVERY_SETTING_KEYS.CHARGE_AMOUNT,
+          ],
         },
-      }),
-      this.prisma.kitchen.findFirst({
-        where: { isActive: true },
-        select: { baseDeliveryFee: true, freeDeliveryThreshold: true },
-      }),
-    ]);
+      },
+    });
 
     const settingsMap = new Map(settings.map((s) => [s.key, s.value]));
 
@@ -56,23 +50,13 @@ export class DeliveryService {
 
     const rawCharge = settingsMap.get(DELIVERY_SETTING_KEYS.CHARGE_AMOUNT);
     const parsedCharge = rawCharge !== undefined ? Number(rawCharge) : NaN;
-    const existingKitchenFee =
-      activeKitchen?.baseDeliveryFee !== undefined && activeKitchen?.baseDeliveryFee !== null
-        ? Number(activeKitchen.baseDeliveryFee)
-        : NaN;
 
     const deliveryChargeAmount =
       !isNaN(parsedCharge) && parsedCharge >= 0
         ? parsedCharge
-        : !isNaN(existingKitchenFee) && existingKitchenFee >= 0
-          ? existingKitchenFee
-          : DEFAULT_DELIVERY_CONFIG.temporaryDefaultDeliveryCharge;
+        : DEFAULT_DELIVERY_CONFIG.temporaryDefaultDeliveryCharge;
 
-    const freeDeliveryThreshold =
-      activeKitchen?.freeDeliveryThreshold !== undefined &&
-      activeKitchen?.freeDeliveryThreshold !== null
-        ? Number(activeKitchen.freeDeliveryThreshold)
-        : 499.0;
+    const freeDeliveryThreshold = 499.0;
 
     return {
       deliveryRadiusEnabled,
@@ -147,73 +131,205 @@ export class DeliveryService {
     return parseFloat((R * c).toFixed(2));
   }
 
-  async validateEligibility(dto: ValidateAddressDto) {
+  async validateEligibility(_dto: ValidateAddressDto) {
     const config = await this.getDeliveryConfig();
-    const kitchens = await this.prisma.kitchen.findMany({
-      where: { isActive: true },
-    });
+    return {
+      isEligible: true,
+      deliveryRadiusEnabled: config.deliveryRadiusEnabled,
+      distanceKm: 0,
+      maxAllowedRadiusKm: config.deliveryRadiusKm,
+      deliveryChargeAmount: config.deliveryChargeAmount,
+      deliverableDivisions: config.deliverableDivisions,
+      kitchen: null,
+      message: 'Standard courier shipping is available for this address.',
+    };
+  }
 
-    if (kitchens.length === 0) {
-      if (!config.deliveryRadiusEnabled) {
-        return {
-          isEligible: true,
-          deliveryRadiusEnabled: config.deliveryRadiusEnabled,
-          distanceKm: 0,
-          maxAllowedRadiusKm: config.deliveryRadiusKm,
-          deliveryChargeAmount: config.deliveryChargeAmount,
-          deliverableDivisions: config.deliverableDivisions,
-          kitchen: null,
-          message:
-            'Delivery available! (radius restriction disabled during testing).',
-        };
-      }
+  // -------------------------------------------------------------
+  // STANDARD COURIER SHIPPING ZONES & QUOTES
+  // -------------------------------------------------------------
+
+  async getShippingZones(includeInactive = false) {
+    return this.prisma.shippingZone.findMany({
+      where: includeInactive ? {} : { isActive: true },
+      orderBy: [{ isDefault: 'desc' }, { name: 'asc' }],
+    });
+  }
+
+  async createShippingZone(dto: {
+    code: string;
+    name: string;
+    pincodePrefixes?: string[];
+    states?: string[];
+    shippingFee?: number;
+    freeShippingThreshold?: number;
+    estimatedDaysMin?: number;
+    estimatedDaysMax?: number;
+    isDefault?: boolean;
+    isActive?: boolean;
+  }) {
+    const code = dto.code.trim().toUpperCase();
+    const existing = await this.prisma.shippingZone.findUnique({ where: { code } });
+    if (existing) {
+      throw new BadRequestException(`Shipping zone with code "${code}" already exists.`);
+    }
+    if (dto.isDefault) {
+      await this.prisma.shippingZone.updateMany({ data: { isDefault: false } });
+    }
+    return this.prisma.shippingZone.create({
+      data: {
+        code,
+        name: dto.name.trim(),
+        pincodePrefixes: (dto.pincodePrefixes ?? []).map((p) => p.trim()).filter(Boolean),
+        states: (dto.states ?? []).map((s) => s.trim()).filter(Boolean),
+        shippingFee: dto.shippingFee ?? 49.0,
+        freeShippingThreshold: dto.freeShippingThreshold ?? 499.0,
+        estimatedDaysMin: dto.estimatedDaysMin ?? 2,
+        estimatedDaysMax: dto.estimatedDaysMax ?? 5,
+        isDefault: dto.isDefault ?? false,
+        isActive: dto.isActive ?? true,
+      },
+    });
+  }
+
+  async updateShippingZone(
+    id: string,
+    dto: {
+      name?: string;
+      pincodePrefixes?: string[];
+      states?: string[];
+      shippingFee?: number;
+      freeShippingThreshold?: number;
+      estimatedDaysMin?: number;
+      estimatedDaysMax?: number;
+      isDefault?: boolean;
+      isActive?: boolean;
+    },
+  ) {
+    const existing = await this.prisma.shippingZone.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException('Shipping zone not found.');
+    if (dto.isDefault) {
+      await this.prisma.shippingZone.updateMany({
+        where: { id: { not: id } },
+        data: { isDefault: false },
+      });
+    }
+    return this.prisma.shippingZone.update({
+      where: { id },
+      data: {
+        ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
+        ...(dto.pincodePrefixes !== undefined
+          ? { pincodePrefixes: dto.pincodePrefixes.map((p) => p.trim()).filter(Boolean) }
+          : {}),
+        ...(dto.states !== undefined
+          ? { states: dto.states.map((s) => s.trim()).filter(Boolean) }
+          : {}),
+        ...(dto.shippingFee !== undefined ? { shippingFee: dto.shippingFee } : {}),
+        ...(dto.freeShippingThreshold !== undefined
+          ? { freeShippingThreshold: dto.freeShippingThreshold }
+          : {}),
+        ...(dto.estimatedDaysMin !== undefined
+          ? { estimatedDaysMin: dto.estimatedDaysMin }
+          : {}),
+        ...(dto.estimatedDaysMax !== undefined
+          ? { estimatedDaysMax: dto.estimatedDaysMax }
+          : {}),
+        ...(dto.isDefault !== undefined ? { isDefault: dto.isDefault } : {}),
+        ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
+      },
+    });
+  }
+
+  async calculateShippingQuote(input: {
+    pincode?: string;
+    state?: string;
+    subtotal?: number;
+  }) {
+    const cleanPin = (input.pincode ?? '').trim();
+    const cleanState = (input.state ?? '').trim().toLowerCase();
+    const subtotal = Number(input.subtotal ?? 0);
+
+    if (cleanPin && !/^\d{6}$/.test(cleanPin)) {
       return {
-        isEligible: false,
-        message: 'No operating kitchens currently active.',
+        serviceable: false,
+        reason: 'Please enter a valid 6-digit pincode.',
+        shippingZoneId: null,
+        zoneCode: 'INVALID_PINCODE',
+        zoneName: 'Unserviceable',
+        baseShippingFee: 0,
+        shippingFee: 0,
+        freeShippingThreshold: 0,
+        isFreeShipping: false,
+        estimatedDaysMin: 0,
+        estimatedDaysMax: 0,
       };
     }
 
-    let nearestKitchen = null;
-    let minDistance = Infinity;
+    const zones = await this.prisma.shippingZone.findMany({
+      where: { isActive: true },
+      orderBy: [{ isDefault: 'desc' }, { name: 'asc' }],
+    });
 
-    for (const k of kitchens) {
-      const distance = this.calculateHaversineDistanceKm(
-        Number(k.latitude),
-        Number(k.longitude),
-        dto.latitude,
-        dto.longitude,
+    let matched = zones.find((z) =>
+      cleanPin &&
+      z.pincodePrefixes.some((prefix) => cleanPin.startsWith(prefix.trim())),
+    );
+    if (!matched && cleanState) {
+      matched = zones.find((z) =>
+        z.states.some((s) => s.trim().toLowerCase() === cleanState),
       );
-
-      if (distance < minDistance) {
-        minDistance = distance;
-        nearestKitchen = k;
-      }
+    }
+    if (!matched) {
+      matched = zones.find((z) => z.isDefault);
     }
 
-    const maxAllowedRadius = config.deliveryRadiusKm;
-    const isEligible = !config.deliveryRadiusEnabled
-      ? true
-      : minDistance <= maxAllowedRadius;
+    if (matched) {
+      const baseFee = Number(matched.shippingFee);
+      const freeThreshold = Number(matched.freeShippingThreshold);
+      const isFreeShipping = subtotal >= freeThreshold;
+      return {
+        serviceable: true,
+        shippingZoneId: matched.id,
+        zoneCode: matched.code,
+        zoneName: matched.name,
+        baseShippingFee: baseFee,
+        shippingFee: isFreeShipping ? 0.0 : baseFee,
+        freeShippingThreshold: freeThreshold,
+        isFreeShipping,
+        estimatedDaysMin: matched.estimatedDaysMin,
+        estimatedDaysMax: matched.estimatedDaysMax,
+      };
+    }
 
+    if (zones.length > 0) {
+      return {
+        serviceable: false,
+        reason: 'Shipping is not currently available for this pincode.',
+        shippingZoneId: null,
+        zoneCode: 'UNSERVICEABLE',
+        zoneName: 'Unserviceable',
+        baseShippingFee: 0,
+        shippingFee: 0,
+        freeShippingThreshold: 0,
+        isFreeShipping: false,
+        estimatedDaysMin: 0,
+        estimatedDaysMax: 0,
+      };
+    }
+
+    const fallback = await this.getDeliveryConfig();
+    const isFreeShipping = subtotal >= fallback.freeDeliveryThreshold;
     return {
-      isEligible,
-      deliveryRadiusEnabled: config.deliveryRadiusEnabled,
-      distanceKm: minDistance,
-      maxAllowedRadiusKm: maxAllowedRadius,
-      deliveryChargeAmount: config.deliveryChargeAmount,
-      deliverableDivisions: config.deliverableDivisions,
-      kitchen: nearestKitchen
-        ? {
-            id: nearestKitchen.id,
-            name: nearestKitchen.name,
-            code: nearestKitchen.code,
-          }
-        : null,
-      message: !config.deliveryRadiusEnabled
-        ? `Delivery available! Distance ${minDistance}km (radius restriction disabled during testing).`
-        : isEligible
-          ? `Delivery available! Your address is ${minDistance}km from our kitchen.`
-          : `Delivery is currently unavailable. Your address is ${minDistance}km away, which exceeds our ${maxAllowedRadius}km delivery limit.`,
+      serviceable: true,
+      shippingZoneId: null,
+      zoneCode: 'STANDARD',
+      zoneName: 'Standard Courier Shipping',
+      baseShippingFee: fallback.deliveryChargeAmount,
+      shippingFee: isFreeShipping ? 0.0 : fallback.deliveryChargeAmount,
+      freeShippingThreshold: fallback.freeDeliveryThreshold,
+      isFreeShipping,
+      estimatedDaysMin: 2,
+      estimatedDaysMax: 5,
     };
   }
 
@@ -312,14 +428,13 @@ export class DeliveryService {
       throw new ForbiddenException('You do not have permission to delete this address.');
     }
 
-    const [ordersCount, subsCount] = await Promise.all([
-      this.prisma.order.count({ where: { deliveryAddressId: addressId } }),
-      this.prisma.subscription.count({ where: { deliveryAddressId: addressId } }),
-    ]);
+    const ordersCount = await this.prisma.order.count({
+      where: { deliveryAddressId: addressId },
+    });
 
-    if (ordersCount > 0 || subsCount > 0) {
+    if (ordersCount > 0) {
       throw new BadRequestException(
-        'This address is linked to an existing order or subscription and cannot be removed. Add or set another default address instead.',
+        'This address is linked to an existing order and cannot be removed. Add or set another default address instead.',
       );
     }
 
@@ -346,259 +461,4 @@ export class DeliveryService {
     };
   }
 
-  async getActiveKitchen() {
-    const kitchen = await this.prisma.kitchen.findFirst({
-      where: { isActive: true },
-      include: { deliveryZones: true, deliverySlots: { where: { isActive: true } } },
-    });
-    if (!kitchen) {
-      throw new BadRequestException('No operating kitchen currently active.');
-    }
-    return kitchen;
-  }
-
-  async getDeliverySlots(kitchenId?: string, targetDateStr?: string) {
-    let targetKitchenId = kitchenId;
-    if (!targetKitchenId) {
-      const active = await this.prisma.kitchen.findFirst({
-        where: { isActive: true },
-      });
-      targetKitchenId = active?.id;
-    }
-
-    if (!targetKitchenId) return [];
-
-    const slots = await this.prisma.deliverySlot.findMany({
-      where: {
-        kitchenId: targetKitchenId,
-        isActive: true,
-      },
-      orderBy: { startTime: 'asc' },
-    });
-
-    const targetDate = targetDateStr ? new Date(targetDateStr) : new Date();
-
-    const results = [];
-    for (const slot of slots) {
-      const bookedCount = await this.prisma.order.count({
-        where: {
-          deliverySlotId: slot.id,
-          deliveryDate: targetDate,
-          status: { not: 'CANCELLED' },
-        },
-      });
-
-      const remainingCapacity = Math.max(0, slot.maxOrdersCapacity - bookedCount);
-      const isAvailable = remainingCapacity > 0;
-
-      results.push({
-        id: slot.id,
-        name: slot.name,
-        startTime: slot.startTime,
-        endTime: slot.endTime,
-        cutoffHour: slot.cutoffHour,
-        maxCapacity: slot.maxOrdersCapacity,
-        bookedCount,
-        remainingCapacity,
-        isAvailable,
-      });
-    }
-
-    return results;
-  }
-
-  private getIstNow(): Date {
-    return new Date(Date.now() + 5.5 * 60 * 60 * 1000);
-  }
-
-  private parseHhMmToMinutes(timeStr?: string | null): number {
-    if (!timeStr) return 0;
-    const parts = timeStr.split(':');
-    const h = parseInt(parts[0] || '0', 10);
-    const m = parseInt(parts[1] || '0', 10);
-    return (isNaN(h) ? 0 : h) * 60 + (isNaN(m) ? 0 : m);
-  }
-
-  private isSlotCutoffPassedIst(
-    deliveryDateStr: string,
-    slot: { cutoffHour?: number | null; cutoffMinute?: number | null; cutoffSameDay?: boolean | null },
-  ): { isPassed: boolean; cutoffTimeStr: string } {
-    const dateOnly = deliveryDateStr.split('T')[0];
-    const [yStr, mStr, dStr] = dateOnly.split('-');
-    const targetDate = new Date(
-      Date.UTC(parseInt(yStr, 10), parseInt(mStr, 10) - 1, parseInt(dStr, 10)),
-    );
-    const isSameDay = slot.cutoffSameDay === true;
-    const cutoffDate = new Date(targetDate);
-    if (!isSameDay) {
-      cutoffDate.setUTCDate(cutoffDate.getUTCDate() - 1);
-    }
-
-    const cYear = cutoffDate.getUTCFullYear();
-    const cMonth = String(cutoffDate.getUTCMonth() + 1).padStart(2, '0');
-    const cDay = String(cutoffDate.getUTCDate()).padStart(2, '0');
-    const cutoffH = String(slot.cutoffHour ?? 20).padStart(2, '0');
-    const cutoffM = String(slot.cutoffMinute ?? 0).padStart(2, '0');
-
-    const cutoffIsoIST = `${cYear}-${cMonth}-${cDay}T${cutoffH}:${cutoffM}:00+05:30`;
-    const isPassed = Date.now() > new Date(cutoffIsoIST).getTime();
-    const cutoffDesc = isSameDay
-      ? `${cutoffH}:${cutoffM} IST same day`
-      : `${cutoffH}:${cutoffM} IST previous day`;
-
-    return { isPassed, cutoffTimeStr: cutoffDesc };
-  }
-
-  private isOperatingDay(kitchen: { operatingDays?: any }, dateStr: string): boolean {
-    if (!Array.isArray(kitchen.operatingDays) || kitchen.operatingDays.length === 0) {
-      return true;
-    }
-    const d = new Date(`${dateStr}T00:00:00Z`);
-    const days = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
-    const dayCode = days[d.getUTCDay()];
-    const normalized = kitchen.operatingDays.map((v: any) => String(v).toUpperCase().slice(0, 3));
-    return normalized.includes(dayCode);
-  }
-
-  async getOrderDeliveryOptions(targetDateStr?: string) {
-    const kitchen = await this.prisma.kitchen.findFirst({
-      where: { isActive: true },
-      include: {
-        deliverySlots: {
-          where: { isActive: true },
-          orderBy: { startTime: 'asc' },
-        },
-      },
-    });
-
-    const istNow = this.getIstNow();
-    const todayIstStr = istNow.toISOString().split('T')[0];
-    const nowIstMinutes = istNow.getUTCHours() * 60 + istNow.getUTCMinutes();
-
-    if (!kitchen) {
-      return {
-        deliverNow: {
-          isAvailable: false,
-          deliveryDate: todayIstStr,
-          earliestSlot: null,
-          reason: 'No operating kitchen is currently active. Immediate delivery is unavailable.',
-        },
-        scheduledDelivery: {
-          selectedDate: targetDateStr || todayIstStr,
-          availableDates: [],
-          slots: [],
-        },
-      };
-    }
-
-    const availableDates: Array<{ date: string; isToday: boolean }> = [];
-    for (let i = 0; i < 7; i++) {
-      const candidate = new Date(Date.UTC(istNow.getUTCFullYear(), istNow.getUTCMonth(), istNow.getUTCDate() + i));
-      const candidateStr = candidate.toISOString().split('T')[0];
-      if (this.isOperatingDay(kitchen, candidateStr)) {
-        availableDates.push({
-          date: candidateStr,
-          isToday: i === 0,
-        });
-      }
-    }
-
-    const requestedDate = (targetDateStr || todayIstStr).split('T')[0];
-    const validSelectedDate =
-      requestedDate >= todayIstStr && this.isOperatingDay(kitchen, requestedDate)
-        ? requestedDate
-        : (availableDates[0]?.date ?? todayIstStr);
-
-    const buildSlotsForDate = async (dateStr: string) => {
-      const dateObj = new Date(dateStr);
-      const isToday = dateStr === todayIstStr;
-      const list = [];
-      for (const slot of kitchen.deliverySlots) {
-        const bookedCount = await this.prisma.order.count({
-          where: {
-            deliverySlotId: slot.id,
-            deliveryDate: dateObj,
-            status: { not: 'CANCELLED' },
-          },
-        });
-        const remainingCapacity = Math.max(0, slot.maxOrdersCapacity - bookedCount);
-        const cutoff = this.isSlotCutoffPassedIst(dateStr, slot);
-        const endMinutes = this.parseHhMmToMinutes(slot.endTime);
-        const isExpiredToday = isToday && nowIstMinutes >= endMinutes;
-        const isSelectable = remainingCapacity > 0 && !cutoff.isPassed && !isExpiredToday;
-
-        let unavailableReason: string | null = null;
-        if (remainingCapacity <= 0) {
-          unavailableReason = 'Slot capacity reached';
-        } else if (cutoff.isPassed || isExpiredToday) {
-          unavailableReason = `Cutoff closed (${cutoff.cutoffTimeStr})`;
-        }
-
-        list.push({
-          id: slot.id,
-          name: slot.name,
-          startTime: slot.startTime,
-          endTime: slot.endTime,
-          cutoffDescription: cutoff.cutoffTimeStr,
-          remainingCapacity,
-          maxCapacity: slot.maxOrdersCapacity,
-          isSelectable,
-          unavailableReason,
-        });
-      }
-      return list;
-    };
-
-    const todaySlots = await buildSlotsForDate(todayIstStr);
-    const scheduledSlots =
-      validSelectedDate === todayIstStr
-        ? todaySlots
-        : await buildSlotsForDate(validSelectedDate);
-
-    // Evaluate real immediate delivery eligibility from active kitchen hours, capacity, and today slots
-    const openMinutes = this.parseHhMmToMinutes(kitchen.openingTime);
-    const closeMinutes = this.parseHhMmToMinutes(kitchen.closingTime);
-    const withinKitchenHours = nowIstMinutes >= openMinutes && nowIstMinutes < closeMinutes;
-    const isTodayOperating = this.isOperatingDay(kitchen, todayIstStr);
-
-    const todayTotalOrders = await this.prisma.order.count({
-      where: {
-        kitchenId: kitchen.id,
-        deliveryDate: new Date(todayIstStr),
-        status: { not: 'CANCELLED' },
-      },
-    });
-    const hasDailyCapacity = todayTotalOrders < kitchen.dailyCapacityOrders;
-    const earliestTodaySlot = todaySlots.find((s) => s.isSelectable) ?? null;
-
-    let deliverNowAvailable = true;
-    let deliverNowReason: string | null = null;
-
-    if (!isTodayOperating || !withinKitchenHours) {
-      deliverNowAvailable = false;
-      deliverNowReason = `Kitchen operates ${kitchen.openingTime} – ${kitchen.closingTime} IST. Please schedule delivery.`;
-    } else if (!hasDailyCapacity) {
-      deliverNowAvailable = false;
-      deliverNowReason = 'Daily kitchen order capacity is full for today. Please schedule an upcoming date.';
-    } else if (!earliestTodaySlot) {
-      deliverNowAvailable = false;
-      deliverNowReason = 'Today’s dispatch windows have closed their cutoffs. Please choose Schedule Delivery.';
-    }
-
-    return {
-      kitchenId: kitchen.id,
-      kitchenName: kitchen.name,
-      deliverNow: {
-        isAvailable: deliverNowAvailable,
-        deliveryDate: todayIstStr,
-        earliestSlot: earliestTodaySlot,
-        reason: deliverNowReason,
-      },
-      scheduledDelivery: {
-        selectedDate: validSelectedDate,
-        availableDates,
-        slots: scheduledSlots,
-      },
-    };
-  }
 }

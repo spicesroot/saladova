@@ -6,7 +6,6 @@ import '../widgets/hot_picks_product_card.dart';
 import '../widgets/natural_product_card.dart';
 import '../widgets/saladova_floating_cart_bar.dart';
 import 'product_detail_sheet.dart';
-import 'product_customization_sheet.dart';
 
 /// Single unified Order Listing screen for all SALADOVA Fresh Food categories:
 /// - Salads
@@ -101,23 +100,19 @@ class _SaladsCategoryScreenState extends State<SaladsCategoryScreen> {
   }
 
   void _openProductDetail(CatalogProduct product) {
-    if (product.isCustomizable) {
-      showProductCustomizationSheet(context, product, widget.onAddToCart);
-    } else {
-      showModalBottomSheet(
-        context: context,
-        backgroundColor: Colors.transparent,
-        isScrollControlled: true,
-        builder: (_) => ProductDetailSheet(
-          product: product,
-          onAddToCart: widget.onAddToCart,
-          isSaved: _isProductSaved(product),
-          onToggleSave: widget.onToggleSavedProduct != null
-              ? () => widget.onToggleSavedProduct!(product)
-              : null,
-        ),
-      );
-    }
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (_) => ProductDetailSheet(
+        product: product,
+        onAddToCart: widget.onAddToCart,
+        isSaved: _isProductSaved(product),
+        onToggleSave: widget.onToggleSavedProduct != null
+            ? () => widget.onToggleSavedProduct!(product)
+            : null,
+      ),
+    );
   }
 
   String _getCategoryDisplayName(String code) {

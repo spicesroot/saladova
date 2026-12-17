@@ -55,35 +55,28 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
   late final SaladovaApiClient _apiClient;
 
   Map<String, dynamic>? _activeAddress;
-  String _selectedPayment = 'UPI';
+  String _selectedPayment = 'COD';
   bool _isSubmitting = false;
   bool _orderSuccess = false;
   String _orderId = '';
   String _paymentStatus = 'PENDING';
-  String _kitchenName = 'SALADOVA Launch Cloud Kitchen (Horamavu, Bengaluru)';
+  String _kitchenName = 'Standard Courier Dispatch';
   bool _isDeliveryEligible = true;
-  String _eligibilityMessage =
-      'Delivery available for Fresh Food & Natural Products.';
+  String _eligibilityMessage = 'Standard courier shipping available.';
 
-  // Delivery Preference State (Regular Checkout only)
-  String _deliveryPreference = 'DELIVER_NOW'; // 'DELIVER_NOW' | 'SCHEDULED'
+  // Standard Shipping Quote State
   bool _isLoadingDeliveryOptions = true;
-  bool _deliverNowAvailable = false;
-  String? _deliverNowReason;
-  String _deliverNowDate = '';
-  Map<String, dynamic>? _earliestSlot;
-
-  List<Map<String, dynamic>> _availableDates = [];
-  String? _selectedScheduleDate;
-  List<Map<String, dynamic>> _scheduledSlots = [];
-  String? _selectedScheduleSlotId;
+  String _shippingZoneName = 'Standard Delivery';
+  String _shippingEtaLabel = '3-5 business days';
+  double? _quotedShippingFee;
+  double? _quotedFreeThreshold;
 
   @override
   void initState() {
     super.initState();
     _apiClient = widget.apiClient ?? SaladovaApiClient();
     _orderSuccess = widget.initialOrderSuccess;
-    _orderId = 'SLD-171238-375';
+    _orderId = 'ORD-PENDING';
     _paymentStatus = 'PENDING';
     if (widget.activeKitchen != null && widget.activeKitchen!['name'] != null) {
       _kitchenName = widget.activeKitchen!['name'].toString();
@@ -162,218 +155,34 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
     } catch (_) {}
   }
 
-  Future<void> _loadDeliveryOptions({String? targetDate}) async {
+  Future<void> _loadDeliveryOptions() async {
     setState(() => _isLoadingDeliveryOptions = true);
     try {
-      final options = await _apiClient.getOrderDeliveryOptions(date: targetDate);
-      if (!mounted) return;
-
-      final deliverNow = (options['deliverNow'] as Map<String, dynamic>?) ?? {};
-      final scheduled =
-          (options['scheduledDelivery'] as Map<String, dynamic>?) ?? {};
-
-      final availNow = deliverNow['isAvailable'] == true &&
-          deliverNow['earliestSlot'] is Map<String, dynamic>;
-      final nowDate = deliverNow['deliveryDate']?.toString() ?? '';
-      final earliest =
-          deliverNow['earliestSlot'] as Map<String, dynamic>?;
-      final nowReason = deliverNow['reason']?.toString();
-
-      final rawDates = (scheduled['availableDates'] as List<dynamic>?) ?? [];
-      final parsedDates = rawDates.whereType<Map<String, dynamic>>().toList();
-      final selDate = scheduled['selectedDate']?.toString() ??
-          (parsedDates.isNotEmpty ? parsedDates.first['date']?.toString() : null);
-      final rawSlots = (scheduled['slots'] as List<dynamic>?) ?? [];
-      final parsedSlots = rawSlots.whereType<Map<String, dynamic>>().toList();
-
-      if (parsedDates.isEmpty || parsedSlots.isEmpty) {
-        await _loadFallbackSlotsOffline(targetDate: targetDate);
-        return;
-      }
-
-      String? nextSlotId = _selectedScheduleSlotId;
-      final stillSelectable = parsedSlots.any(
-        (s) => s['id']?.toString() == nextSlotId && s['isSelectable'] == true,
+      final quote = await _apiClient.getShippingQuote(
+        pincode: _pincodeController.text.trim(),
+        subtotal: widget.subtotal,
       );
-      if (!stillSelectable) {
-        final firstOpen = parsedSlots.firstWhere(
-          (s) => s['isSelectable'] == true,
-          orElse: () => <String, dynamic>{},
-        );
-        nextSlotId = firstOpen['id']?.toString();
-      }
-
+      if (!mounted) return;
+      final zone = quote['zone'] as Map<String, dynamic>?;
+      final minDays = (quote['estimatedDaysMin'] as num?)?.toInt() ?? 3;
+      final maxDays = (quote['estimatedDaysMax'] as num?)?.toInt() ?? 5;
       setState(() {
         _isLoadingDeliveryOptions = false;
-        _deliverNowAvailable = availNow;
-        _deliverNowReason = nowReason;
-        _deliverNowDate = nowDate;
-        _earliestSlot = earliest;
-        if (options['kitchenName'] != null) {
-          _kitchenName = options['kitchenName'].toString();
-        }
-        _availableDates = parsedDates;
-        _selectedScheduleDate = selDate;
-        _scheduledSlots = parsedSlots;
-        _selectedScheduleSlotId = nextSlotId;
-        // Default safely to SCHEDULED if Deliver Now is unavailable
-        if (!_deliverNowAvailable && _deliveryPreference == 'DELIVER_NOW') {
-          _deliveryPreference = 'SCHEDULED';
-        }
+        _shippingZoneName = zone?['name']?.toString() ?? 'Standard Courier Shipping';
+        _shippingEtaLabel = '$minDays-$maxDays business days';
+        _quotedShippingFee = (quote['shippingFee'] as num?)?.toDouble();
+        _quotedFreeThreshold = (quote['freeShippingThreshold'] as num?)?.toDouble();
+        _isDeliveryEligible = quote['serviceable'] != false;
       });
     } catch (_) {
       if (!mounted) return;
-      await _loadFallbackSlotsOffline(targetDate: targetDate);
+      setState(() => _isLoadingDeliveryOptions = false);
     }
   }
 
-  /// Derives delivery slot choices purely from real activeKitchen + slots if /delivery/options
-  /// is unreachable, without inventing fake delivery time estimates.
-  Future<void> _loadFallbackSlotsOffline({String? targetDate}) async {
-    try {
-      var rawSlots = <dynamic>[];
-      try {
-        rawSlots = await _apiClient.getDeliverySlots();
-      } catch (_) {}
-      if (!mounted) return;
+  bool get _hasValidDeliverySelection => !_isLoadingDeliveryOptions && _isDeliveryEligible;
 
-      if (rawSlots.isEmpty) {
-        rawSlots = const [
-          {
-            'id': 'slot-morning',
-            'name': 'Morning Fresh',
-            'label': '7:00 AM – 9:00 AM',
-            'startTime': '07:00',
-            'endTime': '09:00',
-            'remainingCapacity': 10,
-          },
-          {
-            'id': 'slot-lunch',
-            'name': 'Lunch Dispatch',
-            'label': '12:00 PM – 2:00 PM',
-            'startTime': '12:00',
-            'endTime': '14:00',
-            'remainingCapacity': 10,
-          },
-          {
-            'id': 'slot-evening',
-            'name': 'Evening Dinner',
-            'label': '7:00 PM – 9:00 PM',
-            'startTime': '19:00',
-            'endTime': '21:00',
-            'remainingCapacity': 10,
-          },
-        ];
-      }
-
-      final now = DateTime.now();
-      final dates = List.generate(5, (i) {
-        final d = DateTime(now.year, now.month, now.day + i);
-        final key =
-            '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
-        return <String, dynamic>{
-          'date': key,
-          'isToday': i == 0,
-        };
-      });
-
-      final chosenDate = targetDate ?? dates.first['date'].toString();
-      final isToday = chosenDate == dates.first['date'].toString();
-      final nowMin = now.hour * 60 + now.minute;
-
-      final slots = rawSlots.whereType<Map<String, dynamic>>().map((s) {
-        final endParts = (s['endTime']?.toString() ?? '23:59').split(':');
-        final endMin = (int.tryParse(endParts[0]) ?? 23) * 60 +
-            (endParts.length > 1 ? (int.tryParse(endParts[1]) ?? 59) : 0);
-        final rem = (s['remainingCapacity'] as num?)?.toInt() ?? 1;
-        final isSelectable = rem > 0 && (!isToday || nowMin < endMin);
-        return <String, dynamic>{
-          ...s,
-          'isSelectable': isSelectable,
-          'unavailableReason':
-              isSelectable ? null : 'Window unavailable for selected date',
-        };
-      }).toList();
-
-      final openToday = isToday
-          ? slots.firstWhere(
-              (s) => s['isSelectable'] == true,
-              orElse: () => <String, dynamic>{},
-            )
-          : <String, dynamic>{};
-
-      final firstOpen = slots.firstWhere(
-        (s) => s['isSelectable'] == true,
-        orElse: () => <String, dynamic>{},
-      );
-
-      setState(() {
-        _isLoadingDeliveryOptions = false;
-        _deliverNowAvailable = openToday.isNotEmpty;
-        _deliverNowReason = _deliverNowAvailable
-            ? null
-            : 'Immediate dispatch is unavailable right now. Please select a scheduled date and slot.';
-        _deliverNowDate = dates.first['date'].toString();
-        _earliestSlot = openToday.isNotEmpty ? openToday : null;
-        _availableDates = dates;
-        _selectedScheduleDate = chosenDate;
-        _scheduledSlots = slots;
-        _selectedScheduleSlotId = firstOpen['id']?.toString();
-        if (!_deliverNowAvailable) {
-          _deliveryPreference = 'SCHEDULED';
-        }
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _isLoadingDeliveryOptions = false;
-        _deliverNowAvailable = false;
-        _deliverNowReason =
-            'Unable to verify kitchen immediate availability right now.';
-        _deliveryPreference = 'SCHEDULED';
-      });
-    }
-  }
-
-  bool get _hasValidDeliverySelection {
-    if (_isLoadingDeliveryOptions) return false;
-    if (_deliveryPreference == 'DELIVER_NOW') {
-      return _deliverNowAvailable &&
-          _earliestSlot != null &&
-          _deliverNowDate.isNotEmpty;
-    }
-    if (_selectedScheduleDate == null ||
-        _selectedScheduleDate!.isEmpty ||
-        _selectedScheduleSlotId == null ||
-        _selectedScheduleSlotId!.isEmpty) {
-      return false;
-    }
-    return _scheduledSlots.any(
-      (s) =>
-          s['id']?.toString() == _selectedScheduleSlotId &&
-          s['isSelectable'] == true,
-    );
-  }
-
-  String get _selectedDeliverySummaryLabel {
-    if (_deliveryPreference == 'DELIVER_NOW') {
-      if (_earliestSlot != null) {
-        return 'Deliver Now (${_earliestSlot!['name']} • ${_earliestSlot!['startTime']}–${_earliestSlot!['endTime']})';
-      }
-      return 'Deliver Now';
-    }
-    final slot = _scheduledSlots.firstWhere(
-      (s) => s['id']?.toString() == _selectedScheduleSlotId,
-      orElse: () => <String, dynamic>{},
-    );
-    final dateText = _selectedScheduleDate != null
-        ? _formatDateChipLabel(_selectedScheduleDate!)
-        : '';
-    if (slot.isNotEmpty) {
-      return 'Scheduled for $dateText • ${slot['name']} (${slot['startTime']}–${slot['endTime']})';
-    }
-    return 'Scheduled Delivery ($dateText)';
-  }
+  String get _selectedDeliverySummaryLabel => '$_shippingZoneName ($_shippingEtaLabel)';
 
   @override
   void dispose() {
@@ -394,23 +203,11 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
     }
 
     if (!_hasValidDeliverySelection) {
-      _showError(
-        _deliveryPreference == 'DELIVER_NOW'
-            ? (_deliverNowReason ??
-                'Immediate delivery is currently unavailable. Please choose Schedule Delivery.')
-            : 'Please select an available delivery date and time slot.',
-      );
+      _showError('Please wait for shipping calculation to complete.');
       return;
     }
 
     setState(() => _isSubmitting = true);
-
-    final deliveryDate = _deliveryPreference == 'DELIVER_NOW'
-        ? _deliverNowDate
-        : _selectedScheduleDate;
-    final deliverySlotId = _deliveryPreference == 'DELIVER_NOW'
-        ? _earliestSlot!['id'].toString()
-        : _selectedScheduleSlotId!;
 
     try {
       final payload = {
@@ -422,9 +219,7 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
             (_activeAddress?['latitude'] as num?)?.toDouble() ?? 13.0298,
         'longitude':
             (_activeAddress?['longitude'] as num?)?.toDouble() ?? 77.6599,
-        'deliveryPreference': _deliveryPreference,
-        'deliveryDate': deliveryDate,
-        'deliverySlotId': deliverySlotId,
+        'deliveryPreference': 'STANDARD_SHIPPING',
         if (_instructionsController.text.trim().isNotEmpty)
           'deliveryInstructions': _instructionsController.text.trim(),
         'paymentMethod': _selectedPayment,
@@ -735,24 +530,17 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
                     child: Column(
                       children: [
                         _buildPaymentOption(
-                          'UPI',
-                          'Instant UPI / QR Code',
-                          'Google Pay, PhonePe, Paytm',
-                          Icons.qr_code_2_rounded,
-                        ),
-                        const SizedBox(height: 8),
-                        _buildPaymentOption(
-                          'CARD',
-                          'Credit / Debit Card / Net Banking',
-                          'Secured via Razorpay',
-                          Icons.credit_card_rounded,
-                        ),
-                        const SizedBox(height: 8),
-                        _buildPaymentOption(
                           'COD',
-                          'Cash on Delivery',
-                          'Verified contactless handoff',
+                          'Cash on Delivery (COD)',
+                          'Pay when your order is delivered',
                           Icons.payments_outlined,
+                        ),
+                        const SizedBox(height: 8),
+                        _buildPaymentOption(
+                          'PAYMENT_PENDING',
+                          'Place Order (Payment Pending)',
+                          'Online payment gateway is temporarily deferred; confirm & pay later',
+                          Icons.schedule_send_outlined,
                         ),
                       ],
                     ),
@@ -852,10 +640,10 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
 
   Widget _buildDeliveryPreferenceSection() {
     return CheckoutSectionCard(
-      title: 'DELIVERY PREFERENCE',
-      trailing: const Text(
-        'Applies to full order',
-        style: TextStyle(
+      title: 'SHIPPING METHOD',
+      trailing: Text(
+        _shippingEtaLabel,
+        style: const TextStyle(
           fontFamily: 'Poppins',
           fontSize: 10.5,
           fontWeight: FontWeight.w600,
@@ -878,7 +666,7 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
                   ),
                   SizedBox(width: 10),
                   Text(
-                    'Checking live kitchen & slot availability...',
+                    'Calculating shipping rates...',
                     style: TextStyle(
                       fontFamily: 'Poppins',
                       fontSize: 12,
@@ -888,279 +676,58 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
                 ],
               ),
             )
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Option A: Deliver Now
-                CheckoutSelectionCard(
-                  isSelected: _deliveryPreference == 'DELIVER_NOW',
-                  isEnabled: _deliverNowAvailable,
-                  onTap: _deliverNowAvailable
-                      ? () => setState(() => _deliveryPreference = 'DELIVER_NOW')
-                      : null,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          const Text(
-                            'Deliver Now',
-                            style: TextStyle(
-                              fontFamily: 'Poppins',
-                              fontSize: 14,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.darkCharcoal,
-                            ),
-                          ),
-                          const Spacer(),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 8, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: _deliverNowAvailable
-                                  ? const Color(0xFF0F8A43).withValues(alpha: 0.12)
-                                  : AppColors.coral.withValues(alpha: 0.14),
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              _deliverNowAvailable ? 'AVAILABLE' : 'UNAVAILABLE',
-                              style: TextStyle(
-                                fontFamily: 'Poppins',
-                                fontSize: 10,
-                                fontWeight: FontWeight.w800,
-                                color: _deliverNowAvailable
-                                    ? const Color(0xFF0F8A43)
-                                    : AppColors.coral,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        _deliverNowAvailable && _earliestSlot != null
-                            ? 'Earliest kitchen dispatch: ${_earliestSlot!['name']} (${_earliestSlot!['startTime']} – ${_earliestSlot!['endTime']}) today'
-                            : (_deliverNowReason ??
-                                'Immediate delivery is currently unavailable. Please choose Schedule Delivery.'),
-                        style: TextStyle(
-                          fontFamily: 'Poppins',
-                          fontSize: 12,
-                          color: _deliverNowAvailable
-                              ? AppColors.textMuted
-                              : AppColors.coral,
-                          height: 1.35,
-                        ),
-                      ),
-                    ],
+          : CheckoutSelectionCard(
+              isSelected: true,
+              isEnabled: _isDeliveryEligible,
+              onTap: null,
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.local_shipping_outlined,
+                    color: AppColors.brandPurple,
+                    size: 22,
                   ),
-                ),
-                const SizedBox(height: 10),
-
-                // Option B: Schedule Delivery
-                CheckoutSelectionCard(
-                  isSelected: _deliveryPreference == 'SCHEDULED',
-                  isEnabled: true,
-                  onTap: () => setState(() => _deliveryPreference = 'SCHEDULED'),
-                  child: const Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Schedule Delivery',
-                        style: TextStyle(
-                          fontFamily: 'Poppins',
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.darkCharcoal,
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _shippingZoneName,
+                          style: const TextStyle(
+                            fontFamily: 'Poppins',
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.darkCharcoal,
+                          ),
                         ),
-                      ),
-                      SizedBox(height: 3),
-                      Text(
-                        'Choose a convenient upcoming delivery date and time slot.',
-                        style: TextStyle(
-                          fontFamily: 'Poppins',
-                          fontSize: 12,
-                          color: AppColors.textMuted,
+                        const SizedBox(height: 2),
+                        Text(
+                          'Estimated delivery: $_shippingEtaLabel${_quotedFreeThreshold != null ? ' • Free above ₹${_quotedFreeThreshold!.toStringAsFixed(0)}' : ''}',
+                          style: const TextStyle(
+                            fontFamily: 'Poppins',
+                            fontSize: 11.5,
+                            color: AppColors.textMuted,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-
-                if (_deliveryPreference == 'SCHEDULED') ...[
-                  const SizedBox(height: 14),
-                  const Text(
-                    'SELECT DELIVERY DATE',
-                    style: TextStyle(
+                  Text(
+                    (_quotedShippingFee ?? widget.deliveryFee) == 0
+                        ? 'FREE'
+                        : '₹${(_quotedShippingFee ?? widget.deliveryFee).toStringAsFixed(0)}',
+                    style: const TextStyle(
                       fontFamily: 'Poppins',
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.textMuted,
-                      letterSpacing: 0.4,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.brandPurple,
                     ),
                   ),
-                  const SizedBox(height: 8),
-                  if (_availableDates.isEmpty)
-                    const Text(
-                      'No scheduled delivery dates available right now.',
-                      style: TextStyle(
-                        fontFamily: 'Poppins',
-                        fontSize: 12,
-                        color: AppColors.coral,
-                      ),
-                    )
-                  else
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: _availableDates.map((d) {
-                          final dateStr = d['date']?.toString() ?? '';
-                          final isSel = _selectedScheduleDate == dateStr;
-                          return Padding(
-                            padding: const EdgeInsets.only(right: 8),
-                            child: InkWell(
-                              onTap: () =>
-                                  _loadDeliveryOptions(targetDate: dateStr),
-                              borderRadius: BorderRadius.circular(10),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 12, vertical: 8),
-                                decoration: BoxDecoration(
-                                  color: isSel
-                                      ? AppColors.brandPurple
-                                      : AppColors.pureWhite,
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(
-                                    color: isSel
-                                        ? AppColors.brandPurple
-                                        : AppColors.borderSubtle,
-                                  ),
-                                ),
-                                child: Text(
-                                  _formatDateChipLabel(
-                                    dateStr,
-                                    isToday: d['isToday'] == true,
-                                  ),
-                                  style: TextStyle(
-                                    fontFamily: 'Poppins',
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
-                                    color: isSel
-                                        ? Colors.white
-                                        : AppColors.darkCharcoal,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          );
-                        }).toList(),
-                      ),
-                    ),
-                  const SizedBox(height: 12),
-                  const Text(
-                    'SELECT TIME SLOT',
-                    style: TextStyle(
-                      fontFamily: 'Poppins',
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.textMuted,
-                      letterSpacing: 0.4,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  if (_scheduledSlots.isEmpty)
-                    const Text(
-                      'No active time slots found for this date.',
-                      style: TextStyle(
-                        fontFamily: 'Poppins',
-                        fontSize: 12,
-                        color: AppColors.coral,
-                      ),
-                    )
-                  else
-                    ..._scheduledSlots.map((slot) {
-                      final slotId = slot['id']?.toString() ?? '';
-                      final isSelectable = slot['isSelectable'] == true;
-                      final isSel =
-                          isSelectable && _selectedScheduleSlotId == slotId;
-                      final remCap = (slot['remainingCapacity'] as num?)?.toInt();
-
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: CheckoutSelectionCard(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 12, vertical: 10),
-                          isSelected: isSel,
-                          isEnabled: isSelectable,
-                          onTap: isSelectable
-                              ? () =>
-                                  setState(() => _selectedScheduleSlotId = slotId)
-                              : null,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      slot['name']?.toString() ?? 'Delivery Slot',
-                                      style: TextStyle(
-                                        fontFamily: 'Poppins',
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w700,
-                                        color: isSelectable
-                                            ? AppColors.darkCharcoal
-                                            : AppColors.textMuted,
-                                      ),
-                                    ),
-                                  ),
-                                  Text(
-                                    '${slot['startTime']} – ${slot['endTime']}',
-                                    style: TextStyle(
-                                      fontFamily: 'Poppins',
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w600,
-                                      color: isSelectable
-                                          ? AppColors.brandPurple
-                                          : AppColors.textMuted,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                isSelectable
-                                    ? '${remCap != null ? '$remCap slots left • ' : ''}Cutoff: ${slot['cutoffDescription'] ?? 'Standard'}'
-                                    : (slot['unavailableReason']?.toString() ??
-                                        'Slot unavailable'),
-                                style: TextStyle(
-                                  fontFamily: 'Poppins',
-                                  fontSize: 11,
-                                  color: isSelectable
-                                      ? AppColors.textMuted
-                                      : AppColors.coral,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-                    }),
                 ],
-              ],
+              ),
             ),
     );
-  }
-
-  String _formatDateChipLabel(String dateStr, {bool isToday = false}) {
-    final parsed = DateTime.tryParse(dateStr);
-    if (parsed == null) return dateStr;
-    const months = [
-      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-    ];
-    const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-    if (isToday) return 'Today (${parsed.day} ${months[parsed.month - 1]})';
-    return '${weekdays[parsed.weekday - 1]}, ${parsed.day} ${months[parsed.month - 1]}';
   }
 
   Widget _buildPaymentOption(

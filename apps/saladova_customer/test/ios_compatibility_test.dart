@@ -82,19 +82,13 @@ void main() {
     final capsuleBottom = tester.getBottomLeft(capsuleFinder).dy;
     expect(capsuleBottom, lessThanOrEqualTo(852.0 - 34.0));
 
-    // 3. Switch to Order tab (Fresh Food categories: Salads, Beverages, Sandwiches)
-    await tester.tap(find.text('Order'));
+    // 3. Switch to Shop tab (Natural Products catalog)
+    await tester.tap(find.text('Shop'));
     await tester.pumpAndSettle();
     expect(find.byType(SaladsCategoryScreen), findsOneWidget);
-    expect(find.textContaining('Salads'), findsWidgets);
 
-    // 4. Switch to Subscriptions tab -> My Subscriptions landing
-    await tester.tap(find.text('Subscriptions'));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('Subscription'), findsWidgets);
-
-    // 5. Switch to Account tab -> preserves clean SafeArea layout and 6-item menu
-    await tester.tap(find.text('Account'));
+    // 4. Switch to Account tab -> preserves clean SafeArea layout and menu
+    await tester.tap(find.text('Account').last);
     await tester.pumpAndSettle();
     expect(find.text('Sign In to Your Account'), findsOneWidget);
     expect(find.text('Order History'), findsOneWidget);

@@ -5,10 +5,8 @@ import { PrismaModule } from './modules/prisma/prisma.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { VisibilityModule } from './modules/visibility/visibility.module';
 import { CatalogModule } from './modules/catalog/catalog.module';
-import { ByosModule } from './modules/byos/byos.module';
 import { DeliveryModule } from './modules/delivery/delivery.module';
 import { OrdersModule } from './modules/orders/orders.module';
-import { SubscriptionsModule } from './modules/subscriptions/subscriptions.module';
 import { AdminModule } from './modules/admin/admin.module';
 import { CustomerModule } from './modules/customer/customer.module';
 import { InventoryModule } from './modules/inventory/inventory.module';
@@ -27,10 +25,8 @@ import { MediaModule } from './modules/media/media.module';
     AuthModule,
     VisibilityModule,
     CatalogModule,
-    ByosModule,
     DeliveryModule,
     OrdersModule,
-    SubscriptionsModule,
     AdminModule,
     CustomerModule,
     InventoryModule,

@@ -46,3 +46,10 @@ build/
 Thumbs.db
 .vercel
 .env*
+
+# Supabase CLI local temp
+supabase/.temp/
+backend/supabase/.temp/
+
+# Local Production database backups
+download-superbase/

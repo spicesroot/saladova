@@ -145,7 +145,7 @@ class SaladovaImage extends StatelessWidget {
       color: const Color(0xFFFBFBFE),
       child: Center(
         child: Icon(
-          Icons.restaurant_menu_rounded,
+          Icons.inventory_2_outlined,
           color: AppColors.digitalLavender.withValues(alpha: 0.35),
           size: 22,
         ),
@@ -166,13 +166,13 @@ class SaladovaImage extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Icon(
-            Icons.restaurant_menu_rounded,
+            Icons.inventory_2_outlined,
             color: AppColors.digitalLavender.withValues(alpha: 0.35),
             size: 28,
           ),
           const SizedBox(height: 4),
           Text(
-            'SALADOVA FRESH',
+            'IMAGE UNAVAILABLE',
             style: TextStyle(
               fontSize: 10,
               fontWeight: FontWeight.w700,

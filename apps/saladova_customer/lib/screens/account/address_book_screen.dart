@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:saladova_core/saladova_core.dart';
 import 'package:saladova_design_system/saladova_design_system.dart';
 import '../../services/customer_session_service.dart';
-import '../subscription/address_map_picker_sheet.dart';
+import 'address_map_picker_sheet.dart';
 
 /// Complete Address Book backed by `/api/v1/delivery/addresses`.
 /// Supports View, Add, Edit, Delete, Home/Work/Other tags, Default selection,

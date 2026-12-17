@@ -20,7 +20,6 @@ import {
   ReorderCategoriesDto,
   UpdateCatalogStatusDto,
   UpdateCategoryDto,
-  UpdateCustomizationAddOnsDto,
   UpdatePricingTierDto,
   UpdateProductDto,
 } from './catalog.dto';
@@ -55,28 +54,6 @@ export class CatalogController {
   async getProductById(@Param('id') id: string) {
     const product = await this.catalogService.getProductById(id);
     return { success: true, data: product };
-  }
-
-  @Get('addons')
-  async getPublicAddOns(@Query('categoryId') categoryId?: string) {
-    if (categoryId && categoryId.trim().length > 0) {
-      const data = await this.catalogService.getCategoryAddOnItems(
-        categoryId.trim(),
-        false,
-      );
-      return { success: true, data };
-    }
-    const data = await this.catalogService.getCustomizationAddOns(false);
-    return { success: true, data };
-  }
-
-  @Get('categories/:categoryId/addons')
-  async getPublicCategoryAddOns(@Param('categoryId') categoryId: string) {
-    const data = await this.catalogService.getCategoryAddOnItems(
-      categoryId,
-      false,
-    );
-    return { success: true, data };
   }
 
   @UseGuards(AdminRbacGuard)
@@ -316,192 +293,9 @@ export class AdminCatalogController {
     return { success: true, data: result };
   }
 
-  // =========================================================================
-  // CUSTOMIZE YOUR SALAD ADD-ONS
-  // =========================================================================
-
-  @Get('addons')
-  async getAdminAddOns() {
-    const data = await this.catalogService.getCustomizationAddOns(true);
-    return { success: true, data };
-  }
-
-  @Put('addons')
-  async updateAdminAddOns(
-    @Body() dto: UpdateCustomizationAddOnsDto,
-    @Req() req: any,
-  ) {
-    const data = await this.catalogService.updateCustomizationAddOns(
-      dto.items,
-      req.adminUser.sub,
-    );
-    return { success: true, data };
-  }
-
-  @Get('categories/:categoryId/addons')
-  async getAdminCategoryAddOns(@Param('categoryId') categoryId: string) {
-    const data = await this.catalogService.getCategoryAddOns(categoryId, true);
-    return { success: true, data };
-  }
-
-  @Put('categories/:categoryId/addons')
-  async updateAdminCategoryAddOns(
-    @Param('categoryId') categoryId: string,
-    @Body() dto: UpdateCustomizationAddOnsDto,
-    @Req() req: any,
-  ) {
-    const data = await this.catalogService.updateCategoryAddOns(
-      categoryId,
-      dto.items,
-      req.adminUser.sub,
-    );
-    return { success: true, data };
-  }
-
   @Get('inventory-items')
   async getInventoryItemsForRecipe() {
     const data = await this.catalogService.getInventoryItemsForRecipe();
-    return { success: true, data };
-  }
-
-  // =========================================================================
-  // INDEPENDENT INGREDIENT & TOPPING LIBRARY
-  // =========================================================================
-
-  @Get('ingredient-library/categories')
-  async getIngredientLibraryCategories() {
-    const data = await this.catalogService.getIngredientLibraryCategories();
-    return { success: true, data };
-  }
-
-  @Get('ingredient-library')
-  async getIngredientLibrary(
-    @Query('categoryId') categoryId?: string,
-    @Query('includeHidden') includeHidden?: string,
-  ) {
-    const data = await this.catalogService.getIngredientLibrary(
-      includeHidden !== 'false',
-      categoryId,
-    );
-    return { success: true, data };
-  }
-
-  @Post('ingredient-library/duplicate')
-  async duplicateIngredientLibrary(
-    @Body() body: { sourceCategoryId?: string; targetCategoryId?: string },
-    @Req() req: any,
-  ) {
-    const data = await this.catalogService.duplicateIngredientLibrary(
-      {
-        sourceCategoryId: body?.sourceCategoryId,
-        targetCategoryId: body?.targetCategoryId ?? '',
-      },
-      req.adminUser.sub,
-    );
-    return { success: true, data };
-  }
-
-  @Post('ingredient-library/groups')
-  async addIngredientLibraryGroup(
-    @Body() body: { label?: string; categoryId?: string },
-    @Req() req: any,
-  ) {
-    const data = await this.catalogService.addIngredientLibraryGroup(
-      body?.label ?? '',
-      req.adminUser.sub,
-      body?.categoryId,
-    );
-    return { success: true, data };
-  }
-
-  @Patch('ingredient-library/groups/:groupKey')
-  async renameIngredientLibraryGroup(
-    @Param('groupKey') groupKey: string,
-    @Body() body: { label?: string; categoryId?: string },
-    @Req() req: any,
-  ) {
-    const data = await this.catalogService.renameIngredientLibraryGroup(
-      groupKey,
-      body?.label ?? '',
-      req.adminUser.sub,
-      body?.categoryId,
-    );
-    return { success: true, data };
-  }
-
-  @Delete('ingredient-library/groups/:groupKey')
-  async deleteIngredientLibraryGroup(
-    @Param('groupKey') groupKey: string,
-    @Query('categoryId') categoryId: string | undefined,
-    @Req() req: any,
-  ) {
-    const data = await this.catalogService.deleteIngredientLibraryGroup(
-      groupKey,
-      req.adminUser.sub,
-      categoryId,
-    );
-    return { success: true, data };
-  }
-
-  @Post('ingredient-library/items')
-  async addIngredientLibraryItem(
-    @Body()
-    body: {
-      name?: string;
-      groupKey?: string;
-      imagePath?: string;
-      isVisible?: boolean;
-      price?: number;
-      grams?: number;
-      categoryId?: string;
-      inventoryItemId?: string;
-      unitOfMeasure?: string;
-    },
-    @Req() req: any,
-  ) {
-    const data = await this.catalogService.addIngredientLibraryItem(
-      body ?? {},
-      req.adminUser.sub,
-    );
-    return { success: true, data };
-  }
-
-  @Patch('ingredient-library/items/:itemId')
-  async updateIngredientLibraryItem(
-    @Param('itemId') itemId: string,
-    @Body()
-    body: {
-      name?: string;
-      imagePath?: string;
-      groupKey?: string;
-      isVisible?: boolean;
-      price?: number;
-      grams?: number;
-      categoryId?: string;
-      inventoryItemId?: string | null;
-      unitOfMeasure?: string;
-    },
-    @Req() req: any,
-  ) {
-    const data = await this.catalogService.updateIngredientLibraryItem(
-      itemId,
-      body ?? {},
-      req.adminUser.sub,
-    );
-    return { success: true, data };
-  }
-
-  @Delete('ingredient-library/items/:itemId')
-  async deleteIngredientLibraryItem(
-    @Param('itemId') itemId: string,
-    @Query('categoryId') categoryId: string | undefined,
-    @Req() req: any,
-  ) {
-    const data = await this.catalogService.deleteIngredientLibraryItem(
-      itemId,
-      req.adminUser.sub,
-      categoryId,
-    );
     return { success: true, data };
   }
 }

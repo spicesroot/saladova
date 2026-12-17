@@ -48,27 +48,29 @@ export class DeliveryController {
     return this.deliveryService.deleteCustomerAddress(customerId, id);
   }
 
-  @Get('active-kitchen')
-  async getActiveKitchen() {
-    const kitchen = await this.deliveryService.getActiveKitchen();
-    return { success: true, data: kitchen };
-  }
-
   @Get('config')
   async getDeliveryConfig() {
     const config = await this.deliveryService.getDeliveryConfig();
     return { success: true, data: config };
   }
 
-  @Get('slots')
-  async getSlots(@Query('kitchenId') kitchenId?: string, @Query('date') dateStr?: string) {
-    const slots = await this.deliveryService.getDeliverySlots(kitchenId, dateStr);
-    return { success: true, data: slots };
+  @Get('shipping-zones')
+  async getShippingZones() {
+    const zones = await this.deliveryService.getShippingZones(false);
+    return { success: true, data: zones };
   }
 
-  @Get('options')
-  async getDeliveryOptions(@Query('date') dateStr?: string) {
-    const options = await this.deliveryService.getOrderDeliveryOptions(dateStr);
-    return { success: true, data: options };
+  @Get('shipping-quote')
+  async getShippingQuote(
+    @Query('pincode') pincode?: string,
+    @Query('state') state?: string,
+    @Query('subtotal') subtotal?: string,
+  ) {
+    const quote = await this.deliveryService.calculateShippingQuote({
+      pincode,
+      state,
+      subtotal: subtotal !== undefined ? Number(subtotal) : 0,
+    });
+    return { success: true, data: quote };
   }
 }

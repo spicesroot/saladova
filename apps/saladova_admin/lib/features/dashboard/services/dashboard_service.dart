@@ -117,17 +117,12 @@ class DashboardService {
 
     // Fire Stage 1 and Stage 2 simultaneously so total wall-clock time is max(...) instead of Stage1 + Stage2
     final stage1Future = Future.wait<dynamic>([
-      safeFetch('Kitchen Dashboard', apiClient.getKitchenDashboard),
       safeFetch('Operations Metrics', apiClient.getAdminDashboardMetrics),
     ]);
 
     final stage2Future = Future.wait<dynamic>([
       safeFetch('Inventory Valuation', apiClient.getInventoryValuation),
       safeFetch('Low Stock Alerts', apiClient.getLowStockAlerts),
-      safeFetch('Delivery Dashboard', apiClient.getDeliveryDashboard),
-      role.isOwnerAdmin
-          ? safeFetch('Subscription Dashboard', apiClient.getSubscriptionDashboard)
-          : Future<Map<String, dynamic>?>.value(null),
       role.isOwnerAdmin
           ? safeFetch(
               'Today Sales Report',
@@ -138,16 +133,11 @@ class DashboardService {
 
     final stage1 = await stage1Future;
 
-    final kitchenData = stage1[0] as Map<String, dynamic>?;
-    final kitchenJson = kitchenData?['kitchen'] as Map<String, dynamic>?;
-    final parsedKitchen =
-        kitchenJson != null ? DashboardKitchenInfo.fromJson(kitchenJson) : null;
-    final parsedKitchenMetrics = kitchenData?['metrics'] as Map<String, dynamic>?;
-    final parsedAdminMetrics = stage1[1] as Map<String, dynamic>?;
+    final parsedAdminMetrics = stage1[0] as Map<String, dynamic>?;
 
     final stage1Snapshot = DashboardSnapshot(
-      kitchen: parsedKitchen,
-      kitchenMetrics: parsedKitchenMetrics,
+      kitchen: null,
+      kitchenMetrics: null,
       adminMetrics: parsedAdminMetrics,
       inventoryValuation: null,
       lowStockAlerts: null,
@@ -162,14 +152,14 @@ class DashboardService {
     final stage2 = await stage2Future;
 
     final fullSnapshot = DashboardSnapshot(
-      kitchen: parsedKitchen,
-      kitchenMetrics: parsedKitchenMetrics,
+      kitchen: null,
+      kitchenMetrics: null,
       adminMetrics: parsedAdminMetrics,
       inventoryValuation: stage2[0] as Map<String, dynamic>?,
       lowStockAlerts: stage2[1] as List<dynamic>?,
-      deliveryDashboard: stage2[2] as Map<String, dynamic>?,
-      subscriptionDashboard: stage2[3] as Map<String, dynamic>?,
-      salesReport: stage2[4] as Map<String, dynamic>?,
+      deliveryDashboard: null,
+      subscriptionDashboard: null,
+      salesReport: stage2[2] as Map<String, dynamic>?,
       errors: List<String>.from(errors),
       loadedAt: DateTime.now(),
     );

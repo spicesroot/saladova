@@ -188,7 +188,6 @@ class _FreshMenuCategoryManagementPanelState
     };
 
     final seenIds = <String>{};
-    var hasByos = false;
 
     for (final raw in rawCards) {
       final codeUpper = (raw['code'] ?? '').toString().trim().toUpperCase();
@@ -198,19 +197,6 @@ class _FreshMenuCategoryManagementPanelState
           dest == 'buildYourOwnSalad';
 
       if (isByos) {
-        if (hasByos) continue;
-        hasByos = true;
-        _cards.add(
-          _MainDisplayCardDraft(
-            id: (raw['id'] ?? 'web-fav-byos').toString(),
-            code: 'BYOS',
-            title: (raw['title'] ?? 'Build Your Own Salad').toString(),
-            destination: 'buildYourOwnSalad',
-            imagePath: (raw['imagePath'] ?? 'assets/images/categories/byos.jpg')
-                .toString(),
-            isVisible: raw['isVisible'] != false,
-          ),
-        );
         continue;
       }
 
@@ -255,19 +241,6 @@ class _FreshMenuCategoryManagementPanelState
           destination: _destinationForCode(liveCode),
           imagePath: liveImg,
           isVisible: false,
-        ),
-      );
-    }
-
-    if (!hasByos) {
-      _cards.add(
-        _MainDisplayCardDraft(
-          id: 'web-fav-byos',
-          code: 'BYOS',
-          title: 'Build Your Own Salad',
-          destination: 'buildYourOwnSalad',
-          imagePath: 'assets/images/categories/byos.jpg',
-          isVisible: true,
         ),
       );
     }
@@ -472,7 +445,6 @@ class _FreshMenuCategoryManagementPanelState
                 const SizedBox(height: 14),
                 ...List.generate(_cards.length, (i) {
                   final card = _cards[i];
-                  final isByos = card.code == 'BYOS';
                   return Container(
                     key: ValueKey(card.id),
                     margin: const EdgeInsets.only(bottom: 12),
@@ -508,9 +480,7 @@ class _FreshMenuCategoryManagementPanelState
                             const SizedBox(width: 10),
                             Expanded(
                               child: Text(
-                                isByos
-                                    ? '${card.title} (BYOS Studio)'
-                                    : '${card.title} (${card.code})',
+                                '${card.title} (${card.code})',
                                 style: const TextStyle(
                                   fontSize: 14.5,
                                   fontWeight: FontWeight.w700,

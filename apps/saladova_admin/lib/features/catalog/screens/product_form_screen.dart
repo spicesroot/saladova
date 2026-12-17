@@ -342,7 +342,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
   final List<_IngredientRowDraft> _ingredients = [];
   final List<_PackSizeDraft> _packSizes = [];
   final List<_ConfigGroupDraft> _configGroups = [];
-  List<Map<String, dynamic>> _ingredientLibraryGroups = [];
+  final List<Map<String, dynamic>> _ingredientLibraryGroups = [];
   Map<String, dynamic> _existingMetadata = {};
   List<Map<String, dynamic>> _copiedPricingTiers = [];
   String? _duplicateSourceName;
@@ -499,19 +499,11 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
       final catMaps =
           ((ctx['categories'] as List<dynamic>?) ?? const [])
               .cast<Map<String, dynamic>>();
-      final libMap = ctx['ingredientLibrary'] as Map<String, dynamic>?;
-      final libGroups = ((libMap?['groups'] as List<dynamic>?) ?? const [])
-          .whereType<Map<String, dynamic>>()
-          .toList();
-      final libItems = ((libMap?['items'] as List<dynamic>?) ?? const [])
-          .whereType<Map<String, dynamic>>()
-          .toList();
       final existing = ctx['product'] as Map<String, dynamic>?;
 
       if (!mounted) return;
       setState(() {
         _categories = catMaps;
-        _ingredientLibraryGroups = libGroups;
 
         final savedBreakdownByName = <String, Map<String, dynamic>>{};
         final savedBreakdownList = <Map<String, dynamic>>[];
@@ -651,39 +643,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
           i.dispose();
         }
         _ingredients.clear();
-        final defaultUnit = _isLiquidCategory ? 'ml' : 'g';
         final loadedNamesLower = <String>{};
-        for (final item in libItems) {
-          final name = (item['name'] ?? '').toString().trim();
-          if (name.isEmpty) continue;
-          final key = name.toLowerCase();
-          if (!loadedNamesLower.add(key)) continue;
-          final saved = savedBreakdownByName[key];
-          final libPrice = (item['price'] as num?)?.toDouble() ?? 0;
-          final savedPrice = (saved?['extraPrice'] as num?)?.toDouble();
-          final rawGrams = (saved?['grams'] as num?)?.toInt();
-          final invId = saved?['inventoryItemId']?.toString().trim();
-          _ingredients.add(
-            _IngredientRowDraft(
-              name: name,
-              qty: (rawGrams != null && rawGrams > 0) ? rawGrams : null,
-              unit: (saved?['unit'] ?? defaultUnit).toString(),
-              extraGrams: (saved?['extraGrams'] as num?)?.toInt() ?? 0,
-              extraPrice: (savedPrice != null && savedPrice > 0)
-                  ? savedPrice
-                  : libPrice,
-              imagePath: (item['imagePath'] ?? saved?['imagePath'] ?? '')
-                  .toString()
-                  .trim(),
-              groupKey:
-                  (item['groupKey'] ?? 'OTHER').toString().toUpperCase(),
-              libraryId: (item['id'] ?? '').toString(),
-              inventoryItemId:
-                  (invId != null && invId.isNotEmpty) ? invId : null,
-              isVisible: saved?['isVisible'] != false,
-            ),
-          );
-        }
         for (final saved in savedBreakdownList) {
           final name = (saved['name'] ?? '').toString().trim();
           if (name.isEmpty) continue;
@@ -693,12 +653,6 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
 
         _isLoading = false;
       });
-      if (existing == null &&
-          _categoryId != null &&
-          _categoryId!.isNotEmpty &&
-          libMap?['categoryId']?.toString() != _categoryId) {
-        _loadLibraryForCategory(_categoryId!);
-      }
     } on AdminApiException catch (e) {
       if (!mounted) return;
       setState(() {
@@ -721,57 +675,18 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
       return trimmed;
     }
     if (trimmed.startsWith('assets/')) {
-      return 'https://saladova-web.vercel.app/assets/$trimmed';
+      const webOrigin = String.fromEnvironment('CUSTOMER_WEB_ORIGIN', defaultValue: '');
+      return '$webOrigin/assets/$trimmed';
     }
     if (trimmed.startsWith('/')) {
-      return 'https://saladova-api-saladovawork-3445.vercel.app$trimmed';
+      const apiOrigin = String.fromEnvironment('API_ORIGIN', defaultValue: '');
+      return '$apiOrigin$trimmed';
     }
     return trimmed;
   }
 
   Future<void> _loadLibraryForCategory(String categoryId) async {
-    try {
-      final libMap = await widget.session.apiClient.getIngredientLibrary(
-        categoryId: categoryId,
-        includeHidden: false,
-      );
-      if (!mounted || _categoryId != categoryId) return;
-      final libGroups = ((libMap['groups'] as List<dynamic>?) ?? const [])
-          .whereType<Map<String, dynamic>>()
-          .toList();
-      final libItems = ((libMap['items'] as List<dynamic>?) ?? const [])
-          .whereType<Map<String, dynamic>>()
-          .toList();
-      setState(() {
-        _ingredientLibraryGroups = libGroups;
-        for (final i in _ingredients) {
-          i.dispose();
-        }
-        _ingredients.clear();
-        final defaultUnit = _isLiquidCategory ? 'ml' : 'g';
-        final loaded = <String>{};
-        for (final item in libItems) {
-          final name = (item['name'] ?? '').toString().trim();
-          if (name.isEmpty || !loaded.add(name.toLowerCase())) continue;
-          final price = (item['price'] as num?)?.toDouble() ?? 0;
-          _ingredients.add(
-            _IngredientRowDraft(
-              name: name,
-              qty: null,
-              unit: defaultUnit,
-              extraGrams: 0,
-              extraPrice: price,
-              imagePath: (item['imagePath'] ?? '').toString().trim(),
-              groupKey: (item['groupKey'] ?? 'OTHER').toString().toUpperCase(),
-              libraryId: (item['id'] ?? '').toString(),
-              isVisible: true,
-            ),
-          );
-        }
-      });
-    } catch (_) {
-      // Keep current state cleanly if category library fetch fails
-    }
+    return;
   }
 
   void _recalculateWeightFromIngredients() {

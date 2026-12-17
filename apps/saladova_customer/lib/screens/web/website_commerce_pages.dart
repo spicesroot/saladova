@@ -39,9 +39,9 @@ class WebsiteCartPage extends StatelessWidget {
                 isDesktop: isDesktop,
                 embedInScrollPage: true,
                 onContinueShopping: () =>
-                    Navigator.of(context).pushNamed('/salads'),
+                    Navigator.of(context).pushNamed('/natural-products'),
                 onExploreMenu: () =>
-                    Navigator.of(context).pushNamed('/salads'),
+                    Navigator.of(context).pushNamed('/natural-products'),
                 onProceedToCheckout: () =>
                     Navigator.of(context).pushNamed('/checkout'),
               ),
@@ -108,17 +108,12 @@ class _WebsiteCheckoutPageState extends State<WebsiteCheckoutPage> {
   final TextEditingController _phoneController = TextEditingController();
   final TextEditingController _instructionsController = TextEditingController();
 
-  String _deliveryPreference = 'DELIVER_NOW';
-  String _selectedPayment = 'UPI';
+  String _selectedPayment = 'COD';
   bool _isLoadingDelivery = true;
-  bool _deliverNowAvailable = false;
-  String? _deliverNowReason;
-  String _deliverNowDate = '';
-  Map<String, dynamic>? _earliestSlot;
-  List<Map<String, dynamic>> _availableDates = [];
-  String? _selectedScheduleDate;
-  List<Map<String, dynamic>> _scheduledSlots = [];
-  String? _selectedScheduleSlotId;
+  String _shippingZoneName = 'Standard Courier Shipping';
+  String _shippingEtaLabel = '3-5 business days';
+  double? _quotedShippingFee;
+  bool _isServiceable = true;
 
   bool _isSubmitting = false;
   String? _errorBanner;
@@ -148,71 +143,38 @@ class _WebsiteCheckoutPageState extends State<WebsiteCheckoutPage> {
     }
   }
 
-  Future<void> _loadDeliveryOptions({String? targetDate}) async {
+  Future<void> _loadDeliveryOptions() async {
     setState(() => _isLoadingDelivery = true);
-    final api = WebsiteAppStore.instance.apiClient;
+    final store = WebsiteAppStore.instance;
+    final addr = store.selectedDeliveryAddress;
     try {
-      final options = await api.getOrderDeliveryOptions(date: targetDate);
+      final quote = await store.apiClient.getShippingQuote(
+        pincode: addr?['postalCode']?.toString(),
+        state: addr?['state']?.toString(),
+        subtotal: store.subtotal,
+      );
       if (!mounted) return;
-      final deliverNow = (options['deliverNow'] as Map<String, dynamic>?) ?? {};
-      final scheduled =
-          (options['scheduledDelivery'] as Map<String, dynamic>?) ?? {};
-      final availNow = deliverNow['isAvailable'] == true &&
-          deliverNow['earliestSlot'] is Map<String, dynamic>;
-      final rawDates = (scheduled['availableDates'] as List<dynamic>?) ?? [];
-      final parsedDates = rawDates.whereType<Map<String, dynamic>>().toList();
-      final selDate = scheduled['selectedDate']?.toString() ??
-          (parsedDates.isNotEmpty
-              ? parsedDates.first['date']?.toString()
-              : null);
-      final rawSlots = (scheduled['slots'] as List<dynamic>?) ?? [];
-      final parsedSlots = rawSlots.whereType<Map<String, dynamic>>().toList();
-      String? nextSlotId = _selectedScheduleSlotId;
-      if (!parsedSlots.any(
-          (s) => s['id']?.toString() == nextSlotId && s['isSelectable'] == true)) {
-        nextSlotId = parsedSlots
-            .firstWhere((s) => s['isSelectable'] == true,
-                orElse: () => <String, dynamic>{})['id']
-            ?.toString();
-      }
+      final zone = quote['zone'] as Map<String, dynamic>?;
+      final minDays = (quote['estimatedDaysMin'] as num?)?.toInt() ?? 3;
+      final maxDays = (quote['estimatedDaysMax'] as num?)?.toInt() ?? 5;
       setState(() {
         _isLoadingDelivery = false;
-        _deliverNowAvailable = availNow;
-        _deliverNowReason = deliverNow['reason']?.toString();
-        _deliverNowDate = deliverNow['deliveryDate']?.toString() ?? '';
-        _earliestSlot = deliverNow['earliestSlot'] as Map<String, dynamic>?;
-        _availableDates = parsedDates;
-        _selectedScheduleDate = selDate;
-        _scheduledSlots = parsedSlots;
-        _selectedScheduleSlotId = nextSlotId;
-        if (!availNow && _deliveryPreference == 'DELIVER_NOW') {
-          _deliveryPreference = 'SCHEDULED';
-        }
+        _shippingZoneName =
+            zone?['name']?.toString() ?? 'Standard Courier Shipping';
+        _shippingEtaLabel = '$minDays-$maxDays business days';
+        _quotedShippingFee = (quote['shippingFee'] as num?)?.toDouble();
+        _isServiceable = quote['serviceable'] != false;
       });
     } catch (_) {
       if (!mounted) return;
       setState(() {
         _isLoadingDelivery = false;
-        _deliverNowAvailable = false;
-        _deliverNowReason =
-            'Unable to verify live delivery slots. Please retry.';
+        _isServiceable = true;
       });
     }
   }
 
-  bool get _hasValidSlot {
-    if (_isLoadingDelivery) return false;
-    if (_deliveryPreference == 'DELIVER_NOW') {
-      return _deliverNowAvailable &&
-          _earliestSlot != null &&
-          _deliverNowDate.isNotEmpty;
-    }
-    return _selectedScheduleDate != null &&
-        _selectedScheduleSlotId != null &&
-        _scheduledSlots.any((s) =>
-            s['id']?.toString() == _selectedScheduleSlotId &&
-            s['isSelectable'] == true);
-  }
+  bool get _hasValidSlot => !_isLoadingDelivery && _isServiceable;
 
   Future<void> _submitOrder(WebsiteAppStore store) async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
@@ -221,12 +183,12 @@ class _WebsiteCheckoutPageState extends State<WebsiteCheckoutPage> {
       setState(() => _errorBanner = 'Please add or select a delivery address.');
       return;
     }
-    if (!store.isDeliveryEligible) {
+    if (!store.isDeliveryEligible || !_isServiceable) {
       setState(() => _errorBanner = store.deliveryEligibilityMessage);
       return;
     }
     if (!_hasValidSlot) {
-      setState(() => _errorBanner = 'Please select an available delivery slot.');
+      setState(() => _errorBanner = 'Please wait for shipping calculation.');
       return;
     }
 
@@ -234,13 +196,6 @@ class _WebsiteCheckoutPageState extends State<WebsiteCheckoutPage> {
       _isSubmitting = true;
       _errorBanner = null;
     });
-
-    final deliveryDate = _deliveryPreference == 'DELIVER_NOW'
-        ? _deliverNowDate
-        : _selectedScheduleDate;
-    final deliverySlotId = _deliveryPreference == 'DELIVER_NOW'
-        ? _earliestSlot!['id'].toString()
-        : _selectedScheduleSlotId!;
 
     final addrLine = [
       addr['flatHouse'],
@@ -257,9 +212,7 @@ class _WebsiteCheckoutPageState extends State<WebsiteCheckoutPage> {
         'pincode': (addr['postalCode'] ?? '').toString(),
         'latitude': (addr['latitude'] as num?)?.toDouble() ?? 13.0298,
         'longitude': (addr['longitude'] as num?)?.toDouble() ?? 77.6599,
-        'deliveryPreference': _deliveryPreference,
-        'deliveryDate': deliveryDate,
-        'deliverySlotId': deliverySlotId,
+        'deliveryPreference': 'STANDARD_SHIPPING',
         if (_instructionsController.text.trim().isNotEmpty)
           'deliveryInstructions': _instructionsController.text.trim(),
         'paymentMethod': _selectedPayment,
@@ -694,81 +647,53 @@ class _WebsiteCheckoutPageState extends State<WebsiteCheckoutPage> {
         ),
         const SizedBox(height: 20),
 
-        // 3. Delivery Slots
+        // 3. Standard Shipping
         _CheckoutCard(
-          title: '3. Delivery Timing & Slot',
+          title: '3. Shipping Method',
           child: _isLoadingDelivery
               ? const Padding(
                   padding: EdgeInsets.all(12),
                   child: CircularProgressIndicator(color: AppColors.brandPurple),
                 )
-              : Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+              : Row(
                   children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: ChoiceChip(
-                            label: Text(
-                              _deliverNowAvailable && _earliestSlot != null
-                                  ? 'Deliver Now (${_earliestSlot!['startTime']}–${_earliestSlot!['endTime']})'
-                                  : 'Deliver Now (${_deliverNowReason ?? 'Unavailable'})',
+                    const Icon(Icons.local_shipping_outlined,
+                        color: AppColors.brandPurple),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _shippingZoneName,
+                            style: const TextStyle(
+                              fontFamily: 'Poppins',
+                              fontWeight: FontWeight.w700,
+                              fontSize: 15,
                             ),
-                            selected: _deliveryPreference == 'DELIVER_NOW',
-                            onSelected: _deliverNowAvailable
-                                ? (_) => setState(
-                                    () => _deliveryPreference = 'DELIVER_NOW')
-                                : null,
                           ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: ChoiceChip(
-                            label: const Text('Schedule Delivery'),
-                            selected: _deliveryPreference == 'SCHEDULED',
-                            onSelected: (_) => setState(
-                                () => _deliveryPreference = 'SCHEDULED'),
+                          Text(
+                            'Estimated delivery: $_shippingEtaLabel',
+                            style: const TextStyle(
+                              fontFamily: 'Poppins',
+                              fontSize: 13,
+                              color: AppColors.textMuted,
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                    if (_deliveryPreference == 'SCHEDULED') ...[
-                      const SizedBox(height: 14),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: _availableDates.map((d) {
-                          final dateStr = d['date'].toString();
-                          final selected = dateStr == _selectedScheduleDate;
-                          return ChoiceChip(
-                            label: Text(dateStr),
-                            selected: selected,
-                            onSelected: (_) {
-                              setState(() => _selectedScheduleDate = dateStr);
-                              _loadDeliveryOptions(targetDate: dateStr);
-                            },
-                          );
-                        }).toList(),
+                    Text(
+                      (_quotedShippingFee ?? store.deliveryFee) == 0
+                          ? 'FREE'
+                          : '₹${(_quotedShippingFee ?? store.deliveryFee).toStringAsFixed(0)}',
+                      style: const TextStyle(
+                        fontFamily: 'Poppins',
+                        fontWeight: FontWeight.w800,
+                        fontSize: 15,
+                        color: AppColors.brandPurple,
                       ),
-                      const SizedBox(height: 12),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: _scheduledSlots.map((slot) {
-                          final id = slot['id'].toString();
-                          final ok = slot['isSelectable'] == true;
-                          return ChoiceChip(
-                            label: Text(
-                                '${slot['name']} (${slot['startTime']}–${slot['endTime']})'),
-                            selected: id == _selectedScheduleSlotId,
-                            onSelected: ok
-                                ? (_) => setState(
-                                    () => _selectedScheduleSlotId = id)
-                                : null,
-                          );
-                        }).toList(),
-                      ),
-                    ],
+                    ),
                   ],
                 ),
         ),
@@ -785,9 +710,8 @@ class _WebsiteCheckoutPageState extends State<WebsiteCheckoutPage> {
                 runSpacing: 12,
                 children: [
                   for (final (code, label) in const [
-                    ('UPI', 'UPI / Instant Pay'),
-                    ('CARD', 'Credit / Debit Card'),
-                    ('COD', 'Cash on Delivery'),
+                    ('COD', 'Cash on Delivery (COD)'),
+                    ('PAYMENT_PENDING', 'Place Order (Payment Pending)'),
                   ])
                     ChoiceChip(
                       label: Text(label),
@@ -1197,9 +1121,13 @@ class _WebsiteOrderDetailsPageState extends State<WebsiteOrderDetailsPage> {
           ),
         ),
         const SizedBox(height: 20),
-        if (addr != null || slot != null)
+        if (addr != null ||
+            slot != null ||
+            ord['courierName'] != null ||
+            ord['trackingNumber'] != null ||
+            ord['shipmentStatus'] != null)
           _CheckoutCard(
-            title: 'Delivery & Payment Information',
+            title: 'Shipping, Tracking & Payment',
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -1208,11 +1136,48 @@ class _WebsiteOrderDetailsPageState extends State<WebsiteOrderDetailsPage> {
                     'Address: ${addr['flatHouse'] ?? ''}, ${addr['streetLandmark'] ?? ''} (${addr['postalCode'] ?? ''})',
                     style: const TextStyle(fontFamily: 'Poppins', fontSize: 14),
                   ),
-                if (slot != null) ...[
+                if (ord['shipmentStatus'] != null) ...[
                   const SizedBox(height: 6),
                   Text(
-                    'Slot: ${slot['name']} (${slot['startTime']} - ${slot['endTime']})',
+                    'Shipment Status: ${ord['shipmentStatus']}',
+                    style: const TextStyle(
+                      fontFamily: 'Poppins',
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+                if (ord['courierName'] != null ||
+                    ord['trackingNumber'] != null) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    'Courier: ${ord['courierName'] ?? '—'} • AWB: ${ord['trackingNumber'] ?? '—'}',
                     style: const TextStyle(fontFamily: 'Poppins', fontSize: 14),
+                  ),
+                ],
+                if (ord['trackingUrl'] != null &&
+                    ord['trackingUrl'].toString().trim().isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  SelectableText(
+                    'Tracking URL: ${ord['trackingUrl']}',
+                    style: const TextStyle(
+                      fontFamily: 'Poppins',
+                      fontSize: 13.5,
+                      color: AppColors.brandPurple,
+                    ),
+                  ),
+                ],
+                if (ord['returnStatus'] != null &&
+                    ord['returnStatus'].toString() != 'NONE') ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    'Return Status: ${ord['returnStatus']} ${ord['returnReason'] != null ? '(${ord['returnReason']})' : ''}',
+                    style: const TextStyle(
+                      fontFamily: 'Poppins',
+                      fontSize: 13.5,
+                      color: AppColors.coral,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ],
                 const SizedBox(height: 6),
@@ -1224,10 +1189,44 @@ class _WebsiteOrderDetailsPageState extends State<WebsiteOrderDetailsPage> {
             ),
           ),
         const SizedBox(height: 20),
-        OutlinedButton.icon(
-          onPressed: () => Navigator.of(context).pushNamed('/account/orders'),
-          icon: const Icon(Icons.arrow_back_rounded, size: 18),
-          label: const Text('Back to Order History'),
+        Wrap(
+          spacing: 12,
+          runSpacing: 12,
+          children: [
+            OutlinedButton.icon(
+              onPressed: () =>
+                  Navigator.of(context).pushNamed('/account/orders'),
+              icon: const Icon(Icons.arrow_back_rounded, size: 18),
+              label: const Text('Back to Order History'),
+            ),
+            if (status == 'RECEIVED' || status == 'CONFIRMED')
+              OutlinedButton.icon(
+                onPressed: () async {
+                  await WebsiteAppStore.instance.apiClient.cancelCustomerOrder(
+                    widget.orderId,
+                    reason: 'Cancelled by customer',
+                  );
+                  await _fetchOrder();
+                },
+                icon: const Icon(Icons.cancel_outlined,
+                    size: 18, color: Colors.red),
+                label: const Text('Cancel Order',
+                    style: TextStyle(color: Colors.red)),
+              ),
+            if (status == 'DELIVERED' &&
+                (ord['returnStatus']?.toString() ?? 'NONE') == 'NONE')
+              OutlinedButton.icon(
+                onPressed: () async {
+                  await WebsiteAppStore.instance.apiClient.requestCustomerReturn(
+                    widget.orderId,
+                    reason: 'Customer requested return',
+                  );
+                  await _fetchOrder();
+                },
+                icon: const Icon(Icons.assignment_return_outlined, size: 18),
+                label: const Text('Request Return'),
+              ),
+          ],
         ),
       ],
     );

@@ -40,9 +40,8 @@ class WebsiteFloatingDock extends StatelessWidget {
         }
 
         final showCart = store.cartItems.isNotEmpty && currentRoute != '/cart';
-        final showByos = currentRoute == '/' || currentRoute == '/home';
 
-        if (!showCart && !showByos) {
+        if (!showCart) {
           return const SizedBox.shrink();
         }
 
@@ -85,13 +84,6 @@ class WebsiteFloatingDock extends StatelessWidget {
                           key: ValueKey('web_floating_cart_empty'),
                         ),
                 ),
-                if (showCart && showByos) SizedBox(height: isDesktop ? 12 : 10),
-                if (showByos)
-                  _FloatingByosCapsuleButton(
-                    width: width,
-                    onTap: () => websiteNavigatorKey.currentState
-                        ?.pushNamed('/build-your-own-salad'),
-                  ),
               ],
             ),
           ),

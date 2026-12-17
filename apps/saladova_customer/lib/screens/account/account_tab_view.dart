@@ -205,15 +205,6 @@ class AccountTabView extends StatelessWidget {
                       child: Column(
                         children: [
                           _buildMenuRow(
-                            icon: Icons.calendar_month_outlined,
-                            label: 'Subscription',
-                            badgeText: activeSubscriptionCount > 0
-                                ? '$activeSubscriptionCount'
-                                : null,
-                            onTap: onOpenSubscriptions,
-                          ),
-                          _divider(),
-                          _buildMenuRow(
                             icon: Icons.receipt_long_outlined,
                             label: 'Order History',
                             onTap: () => _requireAuthAndPush(

@@ -5,19 +5,13 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:saladova_core/saladova_core.dart';
 import 'package:saladova_design_system/saladova_design_system.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'models/cart_item.dart';
 import 'models/catalog_item.dart';
 import 'models/website_banner_config.dart';
 import 'models/website_section_config.dart';
 import 'screens/product_detail_sheet.dart';
-import 'screens/product_customization_sheet.dart';
-import 'screens/byos_stepper_sheet.dart';
 import 'screens/checkout_sheet.dart';
 import 'screens/cart_sheet.dart';
-import 'screens/subscription/subscription_workflow_view.dart';
-import 'screens/subscription/my_subscriptions_landing_view.dart';
-import 'screens/subscription_detail_sheet.dart';
 import 'screens/salads_category_screen.dart';
 import 'screens/entry/splash_screen.dart';
 import 'screens/entry/phone_login_screen.dart';
@@ -159,8 +153,6 @@ class _MainLayoutScreenState extends State<MainLayoutScreen>
   Map<String, dynamic>? _activeKitchen;
   String _kitchenName = 'SALADOVA Launch Cloud Kitchen (Horamavu, Bengaluru)';
   DeliveryConfig _deliveryConfig = const DeliveryConfig();
-  double _serviceRadiusKm = DeliveryConfig.defaultDeliveryRadiusKm;
-  String? _supportPhone;
 
   // Delivery Location State
   Map<String, dynamic>? _selectedDeliveryAddress;
@@ -250,12 +242,7 @@ class _MainLayoutScreenState extends State<MainLayoutScreen>
     ),
   ];
 
-  List<SubscriptionPlanModel> _subscriptionPlans = [];
-  List<WellnessGoalModel> _wellnessGoals = [];
-  Map<String, dynamic>? _activeSubscription;
   List<Map<String, dynamic>> _activeSubscriptions = [];
-  bool _isLoadingSubscriptions = false;
-  String? _subscriptionsError;
   Set<String> _savedProductIds = <String>{};
   bool _inSubscriptionWorkflow = false;
 
@@ -429,10 +416,6 @@ class _MainLayoutScreenState extends State<MainLayoutScreen>
     });
   }
 
-  void _navigateToSaladsCategory({String initialFilter = 'ALL'}) {
-    _navigateToFreshFoodCategory('SALADS', initialFilter: initialFilter);
-  }
-
   /// Standalone route navigation preserved for Natural Products
   /// (Natural Vinegar, Natural Spices, Natural Sauce, Natural Oil).
   void _navigateToCategory(String categoryCode, {String? title}) {
@@ -469,48 +452,11 @@ class _MainLayoutScreenState extends State<MainLayoutScreen>
 
   Future<void> _loadBackendData() async {
     try {
-      final publicInfo = await _apiClient.getPublicConfigInfo();
-      final contact = (publicInfo['contact'] as Map<String, dynamic>?) ?? const {};
-      final rawPhone = contact['supportPhone']?.toString().trim();
-      if (mounted && rawPhone != null && rawPhone.isNotEmpty) {
-        setState(() {
-          _supportPhone = rawPhone;
-        });
-      }
-    } catch (_) {}
-
-    try {
       final config = await _apiClient.getDeliveryConfig();
       if (mounted) {
         setState(() {
           _deliveryConfig = config;
-          _serviceRadiusKm = config.deliveryRadiusKm;
         });
-      }
-    } catch (_) {}
-
-    try {
-      final kitchen = await _apiClient.getActiveKitchen();
-      if (kitchen.isNotEmpty && mounted) {
-        setState(() {
-          _activeKitchen = kitchen;
-          _kitchenName = kitchen['name'] ?? _kitchenName;
-          _serviceRadiusKm = _deliveryConfig.deliveryRadiusKm;
-        });
-
-        // Validate delivery eligibility for the active selected address (preserving distance checks)
-        final lat = (_selectedDeliveryAddress?['latitude'] as num?)?.toDouble() ?? 13.0350;
-        final lng = (_selectedDeliveryAddress?['longitude'] as num?)?.toDouble() ?? 77.6620;
-        final res = await _apiClient.validateEligibility(lat, lng);
-        final data = (res['data'] is Map<String, dynamic>) ? res['data'] : res;
-        if (mounted) {
-          setState(() {
-            _isDeliveryEligible = !_deliveryConfig.deliveryRadiusEnabled
-                ? true
-                : (data['isEligible'] == true);
-            _deliveryEligibilityMessage = data['message'] ?? _deliveryEligibilityMessage;
-          });
-        }
       }
     } catch (_) {}
 
@@ -526,7 +472,6 @@ class _MainLayoutScreenState extends State<MainLayoutScreen>
           _catalogCategories = catsRaw
               .map((c) => CatalogCategory.fromJson(c as Map<String, dynamic>))
               .toList();
-          _catalogLoadedFromApi = true;
           _catalogProducts = prods
               .map((p) => CatalogProduct.fromApiJson(p as Map<String, dynamic>))
               .toList();
@@ -569,36 +514,8 @@ class _MainLayoutScreenState extends State<MainLayoutScreen>
       }
     } catch (_) {}
 
-    try {
-      final addons = await _apiClient.getCustomizationAddOns();
-      if (addons.isNotEmpty) {
-        ProductCustomizationSheet.setLiveAddOns(addons);
-      }
-    } catch (_) {}
+    // Customization addons and subscription plans removed for e-commerce transformation
 
-    try {
-      final plansRaw = await _apiClient.getSubscriptionPlans();
-      if (plansRaw.isNotEmpty && mounted) {
-        setState(() {
-          _subscriptionPlans = plansRaw
-              .map((p) => SubscriptionPlanModel.fromJson(p as Map<String, dynamic>))
-              .toList();
-        });
-      }
-    } catch (_) {}
-
-    try {
-      final goalsRaw = await _apiClient.getWellnessGoals();
-      if (goalsRaw.isNotEmpty && mounted) {
-        setState(() {
-          _wellnessGoals = goalsRaw
-              .map((g) => WellnessGoalModel.fromJson(g as Map<String, dynamic>))
-              .toList();
-        });
-      }
-    } catch (_) {}
-
-    await _loadCustomerSubscriptions();
     await _loadCustomerAddresses();
     await _loadSavedProducts();
   }
@@ -609,61 +526,7 @@ class _MainLayoutScreenState extends State<MainLayoutScreen>
     if (!_sessionManager.hasAuthenticatedSession) {
       setState(() {
         _activeSubscriptions = [];
-        _activeSubscription = null;
-        _subscriptionsError = null;
-        _isLoadingSubscriptions = false;
         _savedProductIds = <String>{};
-      });
-    }
-  }
-
-  Future<void> _loadCustomerSubscriptions() async {
-    if (!_sessionManager.hasAuthenticatedSession) {
-      if (mounted) {
-        setState(() {
-          _activeSubscriptions = [];
-          _activeSubscription = null;
-          _isLoadingSubscriptions = false;
-          _subscriptionsError = null;
-        });
-      }
-      return;
-    }
-
-    if (mounted) {
-      setState(() {
-        _isLoadingSubscriptions = true;
-        _subscriptionsError = null;
-      });
-    }
-
-    try {
-      final subs = await _apiClient.getCustomerSubscriptions();
-      if (!mounted) return;
-      final typedSubs = subs.whereType<Map<String, dynamic>>().toList();
-      final currentList = typedSubs.where((s) {
-        final st = (s['status'] ?? '').toString().toUpperCase();
-        return st != 'EXPIRED' && st != 'CANCELLED' && st != 'COMPLETED';
-      }).toList();
-      setState(() {
-        _activeSubscriptions = typedSubs;
-        _activeSubscription = currentList.isNotEmpty
-            ? currentList.first
-            : (typedSubs.isNotEmpty ? typedSubs.first : null);
-        _isLoadingSubscriptions = false;
-        _subscriptionsError = null;
-      });
-    } on SaladovaApiException catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _isLoadingSubscriptions = false;
-        _subscriptionsError = e.message;
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _isLoadingSubscriptions = false;
-        _subscriptionsError = 'Unable to load subscriptions right now.';
       });
     }
   }
@@ -780,27 +643,7 @@ class _MainLayoutScreenState extends State<MainLayoutScreen>
   }
 
   void _openSubscriptionDetail([String? subId]) async {
-    String id = subId ?? '';
-    if (id.isEmpty && _sessionManager.hasAuthenticatedSession) {
-      try {
-        final subs = await _apiClient.getCustomerSubscriptions();
-        if (subs.isNotEmpty) {
-          id = subs[0]['id'].toString();
-        }
-      } catch (_) {}
-    }
-
-    if (!mounted) return;
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.transparent,
-      isScrollControlled: true,
-      builder: (_) => SubscriptionDetailSheet(
-        subscriptionId: id,
-        apiClient: _apiClient,
-        onSubscriptionUpdated: _loadCustomerSubscriptions,
-      ),
-    );
+    return;
   }
 
   @override
@@ -834,7 +677,6 @@ class _MainLayoutScreenState extends State<MainLayoutScreen>
           _catalogProducts = prodsRaw
               .map((p) => CatalogProduct.fromApiJson(p as Map<String, dynamic>))
               .toList();
-          _catalogLoadedFromApi = true;
           _lastCatalogSyncAt = DateTime.now();
         });
       } catch (_) {
@@ -912,40 +754,22 @@ class _MainLayoutScreenState extends State<MainLayoutScreen>
     _headerRevision.value++;
   }
 
-  void _addByosItemToCart(CartItem item) {
-    setState(() {
-      _cartItems.add(item);
-    });
-    _headerRevision.value++;
-  }
-
   void _openProductDetail(CatalogProduct product) {
-    if (product.isCustomizable) {
-      showProductCustomizationSheet(context, product, _addProductToCart);
-    } else {
-      showModalBottomSheet(
-        context: context,
-        backgroundColor: Colors.transparent,
-        isScrollControlled: true,
-        builder: (_) => ProductDetailSheet(
-          product: product,
-          onAddToCart: _addProductToCart,
-          isSaved: _isProductSaved(product),
-          onToggleSave: () => _toggleSavedProduct(product),
-        ),
-      );
-    }
-  }
-
-  void _openByosStepper() {
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
-      builder: (_) => ByosStepperSheet(
-        onAddByosToCart: _addByosItemToCart,
+      builder: (_) => ProductDetailSheet(
+        product: product,
+        onAddToCart: _addProductToCart,
+        isSaved: _isProductSaved(product),
+        onToggleSave: () => _toggleSavedProduct(product),
       ),
     );
+  }
+
+  void _openByosStepper() {
+    _scrollToSection(_naturalProductsSectionKey);
   }
 
   void _openCheckoutSheet({bool initialSuccess = false}) {
@@ -1579,23 +1403,6 @@ class _MainLayoutScreenState extends State<MainLayoutScreen>
     );
   }
 
-  Future<void> _launchSupportCall() async {
-    final phone = _supportPhone?.trim();
-    if (phone == null || phone.isEmpty) return;
-    try {
-      await launchUrl(
-        Uri(scheme: 'tel', path: phone),
-        mode: LaunchMode.platformDefault,
-      );
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Support phone: $phone')),
-        );
-      }
-    }
-  }
-
   // Dedicated Website-only header (Logo, Support Contact, Location, Cart, Account)
   PreferredSizeWidget _buildWebsiteHeader() {
     final webStore = WebsiteAppStore.instance;
@@ -1703,17 +1510,7 @@ class _MainLayoutScreenState extends State<MainLayoutScreen>
                       _scrollController.animateTo(0, duration: const Duration(milliseconds: 400), curve: Curves.easeOut);
                     }, isSelected: _currentNavIndex == 0),
                     const SizedBox(width: AppSpacing.space4),
-                    _desktopNavItem('Salads', () => _navigateToSaladsCategory(), isSelected: _currentNavIndex == 1),
-                    const SizedBox(width: AppSpacing.space4),
-                    _desktopNavItem('Natural Products', () => _scrollToSection(_naturalProductsSectionKey)),
-                    const SizedBox(width: AppSpacing.space4),
-                    _desktopNavItem('Subscriptions', () {
-                      _setBottomNavVisible(true);
-                      setState(() {
-                        _currentNavIndex = 2;
-                        _inSubscriptionWorkflow = false;
-                      });
-                    }, isSelected: _currentNavIndex == 2),
+                    _desktopNavItem('Products', () => _scrollToSection(_naturalProductsSectionKey), isSelected: _currentNavIndex == 1),
                     const SizedBox(width: AppSpacing.space4),
                     _desktopNavItem('Account', () {
                       _setBottomNavVisible(true);
@@ -2010,13 +1807,8 @@ class _MainLayoutScreenState extends State<MainLayoutScreen>
                   ),
                   _buildFloatingNavItem(
                     index: 1,
-                    flex: 6,
-                    label: 'Order',
-                  ),
-                  _buildFloatingNavItem(
-                    index: 2,
-                    flex: 9,
-                    label: 'Subscriptions',
+                    flex: 7,
+                    label: 'Shop',
                   ),
                   _buildFloatingNavItem(
                     index: 3,
@@ -2110,11 +1902,10 @@ class _MainLayoutScreenState extends State<MainLayoutScreen>
   Widget _buildCurrentTab(bool isDesktop) {
     switch (_currentNavIndex) {
       case 0:
+      case 2:
         return _buildExploreTab(isDesktop);
       case 1:
         return _buildOrderTab(isDesktop);
-      case 2:
-        return _buildSubscriptionsTab(isDesktop);
       case 3:
       default:
         return _buildAccountTab(isDesktop);
@@ -2352,42 +2143,34 @@ class _MainLayoutScreenState extends State<MainLayoutScreen>
   void _handleWebsiteHeroAction(WebsiteHeroActionType action) {
     if (kIsWeb) {
       switch (action) {
-        case WebsiteHeroActionType.orderSalads:
-          Navigator.of(context).pushNamed('/salads');
-          break;
-        case WebsiteHeroActionType.orderBeverages:
-          Navigator.of(context).pushNamed('/beverages');
-          break;
         case WebsiteHeroActionType.shopNaturalProducts:
           _scrollToSection(_naturalProductsSectionKey);
           break;
+        case WebsiteHeroActionType.orderSalads:
+        case WebsiteHeroActionType.orderBeverages:
         case WebsiteHeroActionType.buildYourOwnSalad:
-          Navigator.of(context).pushNamed('/build-your-own-salad');
-          break;
         case WebsiteHeroActionType.exploreSubscriptions:
-          Navigator.of(context).pushNamed('/subscriptions');
+        case WebsiteHeroActionType.exploreCatalog:
+        case WebsiteHeroActionType.specialOffers:
+          Navigator.of(context).pushNamed('/natural-products');
           break;
       }
       return;
     }
 
     switch (action) {
-      case WebsiteHeroActionType.orderSalads:
-        _navigateToSaladsCategory();
-        break;
-      case WebsiteHeroActionType.orderBeverages:
-        _navigateToFreshFoodCategory('BEVERAGES');
-        break;
       case WebsiteHeroActionType.shopNaturalProducts:
         _scrollToSection(_naturalProductsSectionKey);
         break;
+      case WebsiteHeroActionType.orderSalads:
+      case WebsiteHeroActionType.orderBeverages:
       case WebsiteHeroActionType.buildYourOwnSalad:
-        _openByosStepper();
-        break;
       case WebsiteHeroActionType.exploreSubscriptions:
+      case WebsiteHeroActionType.exploreCatalog:
+      case WebsiteHeroActionType.specialOffers:
         _setBottomNavVisible(true);
         setState(() {
-          _currentNavIndex = 2;
+          _currentNavIndex = 1;
           _inSubscriptionWorkflow = false;
         });
         break;
@@ -2612,19 +2395,6 @@ class _MainLayoutScreenState extends State<MainLayoutScreen>
                       label: slide.primaryCtaLabel,
                       onPressed: slide.onPrimaryCta,
                     ),
-                    if (slide.secondaryCtaLabel != null)
-                      OutlinedButton(
-                        onPressed: slide.onSecondaryCta,
-                        style: OutlinedButton.styleFrom(
-                          side: const BorderSide(color: AppColors.digitalLavender, width: 1.5),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppSpacing.radiusSm)),
-                          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-                        ),
-                        child: Text(
-                          slide.secondaryCtaLabel!,
-                          style: const TextStyle(color: AppColors.digitalLavender, fontWeight: FontWeight.bold),
-                        ),
-                      ),
                   ],
                 ),
               ],
@@ -2714,10 +2484,10 @@ class _MainLayoutScreenState extends State<MainLayoutScreen>
       return const SizedBox.shrink();
     }
 
-    final eyebrowText = (liveFav?.eyebrow ?? 'CHOOSE YOUR').trim().isNotEmpty
+    final eyebrowText = (liveFav?.eyebrow.trim().isNotEmpty ?? false)
         ? liveFav!.eyebrow
         : 'CHOOSE YOUR';
-    final headingText = (liveFav?.heading ?? 'favorites').trim().isNotEmpty
+    final headingText = (liveFav?.heading.trim().isNotEmpty ?? false)
         ? liveFav!.heading.toLowerCase()
         : 'favorites';
 
@@ -2850,90 +2620,6 @@ class _MainLayoutScreenState extends State<MainLayoutScreen>
           },
         ),
       ],
-    );
-  }
-
-  Widget _buildByosCategoryCard({
-    required bool isDesktop,
-    required double height,
-    required double fontSize,
-    required double labelSpacing,
-    String title = 'Build Your Own Salad',
-    String imagePath = 'assets/images/categories/byos.jpg',
-  }) {
-    final cornerRadius = height / 2;
-    final resolvedImg = imagePath.trim().isNotEmpty
-        ? imagePath.trim()
-        : 'assets/images/categories/byos.jpg';
-
-    return InkWell(
-      onTap: _openByosStepper,
-      borderRadius: BorderRadius.circular(cornerRadius),
-      splashColor: Colors.transparent,
-      highlightColor: Colors.transparent,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          // Wide rectangular image layout with smoothly rounded corners on all four sides
-          Container(
-            height: height,
-            width: double.infinity,
-            decoration: BoxDecoration(
-              color: AppColors.pureWhite,
-              borderRadius: BorderRadius.circular(cornerRadius),
-              border: Border.all(
-                color: const Color(0xFFE5E7EB),
-                width: 0.8,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: const Color(0x18000000),
-                  blurRadius: isDesktop ? 12 : 9,
-                  spreadRadius: 0,
-                  offset: Offset(0, isDesktop ? 3 : 2.5),
-                ),
-              ],
-            ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(cornerRadius),
-              child: Container(
-                color: AppColors.pureWhite,
-                padding: const EdgeInsets.all(2.5),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(cornerRadius > 2.5 ? cornerRadius - 2.5 : cornerRadius),
-                  child: SaladovaImage(
-                    path: resolvedImg,
-                    fit: BoxFit.cover,
-                    width: double.infinity,
-                    height: double.infinity,
-                  ),
-                ),
-              ),
-            ),
-          ),
-          SizedBox(height: labelSpacing),
-
-          // Display the label Build Your Own Salad neatly
-          SizedBox(
-            height: 38,
-            child: Text(
-              title.trim().isNotEmpty ? title : 'Build Your Own Salad',
-              style: TextStyle(
-                fontFamily: 'Poppins',
-                fontSize: fontSize,
-                fontWeight: FontWeight.w700,
-                color: const Color(0xFF272139),
-                letterSpacing: -0.2,
-                height: 1.15,
-              ),
-              textAlign: TextAlign.center,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-        ],
-      ),
     );
   }
 
@@ -3458,7 +3144,6 @@ class _MainLayoutScreenState extends State<MainLayoutScreen>
     );
   }
 
-  bool _catalogLoadedFromApi = false;
 
   List<CatalogProduct> _collectNaturalProducts() {
     final naturalProds = <CatalogProduct>[];
@@ -4107,12 +3792,7 @@ class _MainLayoutScreenState extends State<MainLayoutScreen>
   }
 
   // -------------------------------------------------------------
-  // FOOTER (Removed redundant technical/brand text block)
-  // -------------------------------------------------------------
-  Widget _buildBrandAssuranceFooter(bool isDesktop) => const SizedBox.shrink();
-
-  // -------------------------------------------------------------
-  // TAB 1: ORDER TAB (Connected to Unified Fresh Food Listing)
+  // TAB 1: ORDER TAB (Connected to Unified Product Listing)
   // -------------------------------------------------------------
   Widget _buildOrderTab(bool isDesktop) {
     return SaladsCategoryScreen(
@@ -4136,146 +3816,6 @@ class _MainLayoutScreenState extends State<MainLayoutScreen>
   // -------------------------------------------------------------
   // TAB 2: SUBSCRIPTIONS TAB
   // -------------------------------------------------------------
-  Widget _buildSubscriptionsTab(bool isDesktop) {
-    if (!_inSubscriptionWorkflow) {
-      return MySubscriptionsLandingView(
-        activeSubscriptions: _activeSubscriptions,
-        isLoading: _isLoadingSubscriptions,
-        errorMessage: _subscriptionsError,
-        onRetry: _loadCustomerSubscriptions,
-        isDesktop: isDesktop,
-        onGetSubscription: () {
-          _setBottomNavVisible(true);
-          setState(() {
-            _inSubscriptionWorkflow = true;
-          });
-        },
-        onManageSubscription: (subId) => _openSubscriptionDetail(subId),
-      );
-    }
-
-    return SubscriptionWorkflowView(
-      catalogProducts: _catalogProducts,
-      savedAddresses: _savedAddresses,
-      selectedAddress: _selectedDeliveryAddress,
-      onAddNewAddress: (newAddr) {
-        setState(() {
-          _savedAddresses.add(newAddr);
-          _selectedDeliveryAddress = newAddr;
-        });
-      },
-      activeSubscription: _activeSubscription,
-      onManageActiveSubscription:
-          _activeSubscription != null ? () => _openSubscriptionDetail() : null,
-      onBackToLanding: () {
-        _setBottomNavVisible(true);
-        setState(() {
-          _inSubscriptionWorkflow = false;
-        });
-      },
-      apiClient: _apiClient,
-      deliveryConfig: _deliveryConfig,
-      isDesktop: isDesktop,
-    );
-  }
-
-  void _openSubscriptionsFromAccount(bool isDesktop) {
-    bool inWorkflow = false;
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (routeCtx) => StatefulBuilder(
-          builder: (ctx, setRouteState) {
-            return Scaffold(
-              backgroundColor: AppColors.pureWhite,
-              appBar: AppBar(
-                backgroundColor: AppColors.pureWhite,
-                surfaceTintColor: AppColors.pureWhite,
-                elevation: 0,
-                leading: Padding(
-                  padding: const EdgeInsets.only(left: 12),
-                  child: IconButton(
-                    icon: Container(
-                      width: 38,
-                      height: 38,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(color: AppColors.borderSubtle),
-                      ),
-                      child: const Icon(
-                        Icons.arrow_back_rounded,
-                        size: 19,
-                        color: AppColors.darkCharcoal,
-                      ),
-                    ),
-                    onPressed: () {
-                      if (inWorkflow) {
-                        setRouteState(() => inWorkflow = false);
-                      } else {
-                        Navigator.of(routeCtx).maybePop();
-                      }
-                    },
-                  ),
-                ),
-                title: Text(
-                  inWorkflow ? 'Build Your Subscription' : 'My Subscriptions',
-                  style: const TextStyle(
-                    fontFamily: 'Poppins',
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.darkCharcoal,
-                  ),
-                ),
-                bottom: const PreferredSize(
-                  preferredSize: Size.fromHeight(1),
-                  child: Divider(height: 1, color: AppColors.borderSubtle),
-                ),
-              ),
-              body: SafeArea(
-                child: !inWorkflow
-                    ? MySubscriptionsLandingView(
-                        activeSubscriptions: _activeSubscriptions,
-                        isLoading: _isLoadingSubscriptions,
-                        errorMessage: _subscriptionsError,
-                        onRetry: () async {
-                          await _loadCustomerSubscriptions();
-                          setRouteState(() {});
-                        },
-                        isDesktop: isDesktop,
-                        onGetSubscription: () {
-                          setRouteState(() => inWorkflow = true);
-                        },
-                        onManageSubscription: (subId) =>
-                            _openSubscriptionDetail(subId),
-                      )
-                    : SubscriptionWorkflowView(
-                        catalogProducts: _catalogProducts,
-                        savedAddresses: _savedAddresses,
-                        selectedAddress: _selectedDeliveryAddress,
-                        onAddNewAddress: (newAddr) {
-                          setState(() {
-                            _savedAddresses.add(newAddr);
-                            _selectedDeliveryAddress = newAddr;
-                          });
-                        },
-                        activeSubscription: _activeSubscription,
-                        onManageActiveSubscription: _activeSubscription != null
-                            ? () => _openSubscriptionDetail()
-                            : null,
-                        onBackToLanding: () {
-                          setRouteState(() => inWorkflow = false);
-                        },
-                        apiClient: _apiClient,
-                        deliveryConfig: _deliveryConfig,
-                        isDesktop: isDesktop,
-                      ),
-              ),
-            );
-          },
-        ),
-      ),
-    );
-  }
-
   // -------------------------------------------------------------
   // TAB 3: ACCOUNT TAB
   // -------------------------------------------------------------
@@ -4295,11 +3835,17 @@ class _MainLayoutScreenState extends State<MainLayoutScreen>
       deliveryConfig: _deliveryConfig,
       catalogProducts: _catalogProducts,
       savedProductIds: _savedProductIds,
-      onOpenSubscriptions: () => _openSubscriptionsFromAccount(isDesktop),
+      onOpenSubscriptions: () {
+        _setBottomNavVisible(true);
+        setState(() {
+          _currentNavIndex = 1;
+          _inSubscriptionWorkflow = false;
+        });
+      },
       onStartShopping: () {
         _setBottomNavVisible(true);
         setState(() {
-          _orderCategory = 'SALADS';
+          _orderCategory = 'NATURAL_ALL';
           _currentNavIndex = 1;
           _inSubscriptionWorkflow = false;
         });
@@ -4387,8 +3933,6 @@ class _HeroSlideData {
   final String imagePath;
   final String primaryCtaLabel;
   final VoidCallback onPrimaryCta;
-  final String? secondaryCtaLabel;
-  final VoidCallback? onSecondaryCta;
   final String campaignHeadline;
   final String campaignSubline;
 
@@ -4399,8 +3943,6 @@ class _HeroSlideData {
     required this.imagePath,
     required this.primaryCtaLabel,
     required this.onPrimaryCta,
-    this.secondaryCtaLabel,
-    this.onSecondaryCta,
     required this.campaignHeadline,
     required this.campaignSubline,
   });
