@@ -518,12 +518,6 @@ export class CatalogService {
     });
     if (!existing) throw new NotFoundException('Category not found');
 
-    if (existing.code.trim().toUpperCase() === 'SALADS') {
-      throw new BadRequestException(
-        'The configured Salads category is protected and cannot be deleted.',
-      );
-    }
-
     const orderLinkedProducts = existing.products.filter(
       (p) => p._count.orderItems > 0,
     );

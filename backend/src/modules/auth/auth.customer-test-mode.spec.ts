@@ -17,7 +17,6 @@ function createCustomerTestHarness() {
           phone: data.phone,
           fullName: null,
           email: null,
-          wellnessGoal: data.wellnessGoal || 'EVERYDAY_WELLNESS',
           isActive: true,
           status: 'ACTIVE',
           statusReason: null,

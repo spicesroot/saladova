@@ -17,17 +17,6 @@ export class VerifyOtpDto {
   otp: string;
 }
 
-export enum WellnessGoalDto {
-  EVERYDAY_WELLNESS = 'EVERYDAY_WELLNESS',
-  PROTEIN_FOCUS = 'PROTEIN_FOCUS',
-  LIGHTER_MEALS = 'LIGHTER_MEALS',
-  FIBRE_FOCUS = 'FIBRE_FOCUS',
-  PLANT_POWERED = 'PLANT_POWERED',
-  BALANCED_EATING = 'BALANCED_EATING',
-  MY_OWN_CHOICE = 'MY_OWN_CHOICE',
-  WEIGHT_MANAGEMENT = 'WEIGHT_MANAGEMENT',
-}
-
 export class CompleteProfileDto {
   @IsNotEmpty()
   @IsString()
@@ -36,10 +25,6 @@ export class CompleteProfileDto {
   @IsOptional()
   @IsEmail()
   email?: string;
-
-  @IsOptional()
-  @IsEnum(WellnessGoalDto)
-  wellnessGoal?: WellnessGoalDto;
 }
 
 export class UpdateCustomerProfileDto {
@@ -51,10 +36,6 @@ export class UpdateCustomerProfileDto {
   @ValidateIf((o) => o.email !== null && o.email !== undefined && o.email !== '')
   @IsEmail()
   email?: string | null;
-
-  @IsOptional()
-  @IsEnum(WellnessGoalDto)
-  wellnessGoal?: WellnessGoalDto;
 }
 
 export class RefreshTokenDto {

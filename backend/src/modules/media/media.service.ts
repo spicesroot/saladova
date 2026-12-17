@@ -30,20 +30,15 @@ const ALLOWED_MIME_TO_EXT: Record<string, string> = {
 };
 
 const SAFE_OBJECT_PATH_REGEX =
-  /^(products|categories|byos|website)\/[a-zA-Z0-9._-]+$/;
+  /^(products|categories|website)\/[a-zA-Z0-9._-]+$/;
 
 const WEBSITE_BANNER_KEYS = [
   'website_hero_banner_url',
-  'website_subscription_banner_url',
-  'website_byos_banner_url',
   'website_homepage_story_image_url',
 ] as const;
 
 const HERO_BANNERS_DESKTOP_KEY = 'website_desktop_hero_banners';
 const HERO_BANNERS_MOBILE_KEY = 'website_mobile_hero_banners';
-const WEBSITE_FAVORITES_KEY = 'website_favorites_section';
-const WEBSITE_SUBSCRIPTION_BANNER_KEY = 'website_subscription_banner';
-const WEBSITE_HOT_PICKS_KEY = 'website_hot_picks_section';
 const WEBSITE_NATURAL_PRODUCTS_KEY = 'website_natural_products_section';
 const WEBSITE_PROMOTIONAL_BANNERS_KEY = 'website_promotional_banners';
 
@@ -71,7 +66,7 @@ const DEFAULT_PROMOTIONAL_BANNERS: PromotionalBannerItem[] = [
     id: 'promo-app-offer-1',
     badgeLabel: 'APP EXCLUSIVE OFFER',
     headline: 'Download Our App & Get 10% OFF!',
-    description: 'Fresh meals, healthy bowls and exclusive app deals.',
+    description: 'Pure natural products and exclusive app deals.',
     offerPercentage: 10,
     couponCode: 'APP10',
     backgroundImageUrl: 'assets/images/website/cta-offer.jpg',
@@ -86,79 +81,6 @@ const DEFAULT_PROMOTIONAL_BANNERS: PromotionalBannerItem[] = [
     placement: 'ABOVE_BOTTOM_BRANDING',
   },
 ];
-
-const DEFAULT_WEBSITE_FAVORITES = {
-  eyebrow: 'CHOOSE YOUR',
-  heading: 'FAVORITES',
-  sharedHeadlinePrefix: 'FRESH CHOICES. BETTER ',
-  sharedHeadlineHighlight: 'EVERY DAY',
-  sharedHeadlineSuffix: '.',
-  displayOrder: 1,
-  isVisible: true,
-  categories: [
-    {
-      id: 'web-fav-salads',
-      code: 'SALADS',
-      title: 'Salads',
-      imagePath: 'assets/images/categories/salad.jpg',
-      destination: 'freshFoodSalads',
-      displayOrder: 1,
-      isVisible: true,
-    },
-    {
-      id: 'web-fav-beverages',
-      code: 'BEVERAGES',
-      title: 'Beverages',
-      imagePath: 'assets/images/categories/beverages.jpg',
-      destination: 'freshFoodBeverages',
-      displayOrder: 2,
-      isVisible: true,
-    },
-    {
-      id: 'web-fav-sandwiches',
-      code: 'SANDWICHES',
-      title: 'Artisanal Sandwiches',
-      imagePath: 'assets/images/categories/cat_healthy_bowls.png',
-      destination: 'freshFoodSandwiches',
-      displayOrder: 3,
-      isVisible: true,
-    },
-    {
-      id: 'web-fav-byos',
-      code: 'BYOS',
-      title: 'Build Your Own Salad',
-      imagePath: 'assets/images/categories/byos.jpg',
-      destination: 'buildYourOwnSalad',
-      displayOrder: 4,
-      isVisible: true,
-    },
-  ],
-};
-
-const DEFAULT_SUBSCRIPTION_BANNER = {
-  id: 'web-card-subscriptions',
-  slotKey: 'website.campaign.subscriptions',
-  eyebrow: 'PLANNED MEAL SUBSCRIPTIONS',
-  headingPrefix: 'SUBSCRIBE TO A',
-  headingAccent: 'HEALTHIER LIFESTYLE',
-  description: 'Fresh meals. Flexible plans. A healthier everyday routine.',
-  ctaLabel: 'SUBSCRIBE NOW',
-  routeName: '/subscriptions',
-  backgroundImagePath: 'assets/images/subscriptions/sub_lifestyle_prep.png',
-  overlayStrength: 0.82,
-  displayOrder: 2,
-  isVisible: true,
-};
-
-const DEFAULT_HOT_PICKS_SECTION = {
-  eyebrow: 'POPULAR HEALTHY SALADS',
-  heading: 'HOT PICKS',
-  supportingContent:
-    'Chef-crafted superfood bowls prepared fresh daily with balanced macros.',
-  selectedProductIds: [] as string[],
-  displayOrder: 4,
-  isVisible: true,
-};
 
 const DEFAULT_NATURAL_PRODUCTS_SECTION = {
   eyebrow: 'PURE & ARTISANAL PANTRY',
@@ -205,11 +127,7 @@ const DEFAULT_NATURAL_PRODUCTS_SECTION = {
 };
 
 export const HERO_BANNER_ACTION_TYPES = [
-  'orderSalads',
-  'orderBeverages',
   'shopNaturalProducts',
-  'buildYourOwnSalad',
-  'exploreSubscriptions',
 ] as const;
 
 export type HeroBannerActionType = (typeof HERO_BANNER_ACTION_TYPES)[number];
@@ -232,45 +150,6 @@ const DEFAULT_DESKTOP_HERO_BANNERS: HeroBannerSlide[] = [
   {
     id: 'web-banner-1',
     slotKey: 'website.hero.banner_1',
-    imagePath: 'assets/images/website/banner1.jpg',
-    imageAlignment: 'center',
-    eyebrow: 'FRESH SALADS & NUTRIENT BOWLS',
-    headline: 'EAT FRESH.\nLIVE BOLD.',
-    subline: 'Superfood salads & nutrient-dense bowls crafted daily.',
-    ctaLabel: 'Order Salads',
-    actionType: 'orderSalads',
-    displayOrder: 1,
-    isVisible: true,
-  },
-  {
-    id: 'web-banner-2',
-    slotKey: 'website.hero.banner_2',
-    imagePath: 'assets/images/website/banner2.jpg',
-    imageAlignment: '0.18,0.0',
-    eyebrow: 'ORGANIC HYDRO-FRESH GREENS',
-    headline: 'HYDRO-FRESH\nGREENS.',
-    subline: '100% whole organic leaves harvested for everyday wellness.',
-    ctaLabel: 'Explore Salads',
-    actionType: 'orderSalads',
-    displayOrder: 2,
-    isVisible: true,
-  },
-  {
-    id: 'web-banner-3',
-    slotKey: 'website.hero.banner_3',
-    imagePath: 'assets/images/website/banner3.jpg',
-    imageAlignment: '0.15,0.35',
-    eyebrow: 'FRESH HERBAL ELIXIRS',
-    headline: 'COLD-PRESSED\n& CLEAN.',
-    subline: 'Fresh herbal elixirs, green smoothies & whole-food fuel.',
-    ctaLabel: 'Order Beverages',
-    actionType: 'orderBeverages',
-    displayOrder: 3,
-    isVisible: true,
-  },
-  {
-    id: 'web-banner-4',
-    slotKey: 'website.hero.banner_4',
     imagePath: 'assets/images/website/banner4.jpg',
     imageAlignment: 'center',
     eyebrow: 'PURE & ARTISANAL PANTRY',
@@ -278,7 +157,7 @@ const DEFAULT_DESKTOP_HERO_BANNERS: HeroBannerSlide[] = [
     subline: 'Cold-pressed oils, craft vinegars & pure natural pantry staples.',
     ctaLabel: 'Shop Natural',
     actionType: 'shopNaturalProducts',
-    displayOrder: 4,
+    displayOrder: 1,
     isVisible: true,
   },
 ];
@@ -287,53 +166,14 @@ const DEFAULT_MOBILE_HERO_BANNERS: HeroBannerSlide[] = [
   {
     id: 'mobile-banner-1',
     slotKey: 'mobile.hero.banner_1',
-    imagePath: 'assets/images/hero/104189.jpg',
-    imageAlignment: 'center',
-    eyebrow: 'ORGANIC HYDRO FRESH • PURE WHITE CANVAS',
-    headline: 'EAT FRESH.\nLIVE BOLD.',
-    subline: 'Superfood salads & nutrient-dense bowls crafted daily.',
-    ctaLabel: 'Order Salads',
-    actionType: 'orderSalads',
-    displayOrder: 1,
-    isVisible: true,
-  },
-  {
-    id: 'mobile-banner-2',
-    slotKey: 'mobile.hero.banner_2',
-    imagePath: 'assets/images/hero/124383.jpg',
-    imageAlignment: 'center',
-    eyebrow: 'ARTISANAL PROTEIN • 29.5G PROTEIN',
-    headline: 'FUEL YOUR\nBODY RIGHT.',
-    subline: '100% whole ingredients. Zero artificial compromises.',
-    ctaLabel: 'Order Now',
-    actionType: 'orderSalads',
-    displayOrder: 2,
-    isVisible: true,
-  },
-  {
-    id: 'mobile-banner-3',
-    slotKey: 'mobile.hero.banner_3',
-    imagePath: 'assets/images/hero/124435.jpg',
-    imageAlignment: 'center',
-    eyebrow: 'HABIT-FORMING WELLNESS • PREPAID PLANS',
-    headline: 'CHEF-CRAFTED\nDAILY MEALS.',
-    subline: 'Prepaid healthy meal subscriptions delivered to your door.',
-    ctaLabel: 'Explore Plans',
-    actionType: 'exploreSubscriptions',
-    displayOrder: 3,
-    isVisible: true,
-  },
-  {
-    id: 'mobile-banner-4',
-    slotKey: 'mobile.hero.banner_4',
     imagePath: 'assets/images/hero/87600.jpg',
     imageAlignment: 'center',
     eyebrow: 'FROM OUR PARENT BRAND: SPICES ROOTS',
     headline: 'FROM SOIL\nTO SPOON.',
     subline: 'Single-origin living vinegars and artisanal natural pantry.',
-    ctaLabel: 'Shop Natural Products',
+    ctaLabel: 'Shop Natural',
     actionType: 'shopNaturalProducts',
-    displayOrder: 4,
+    displayOrder: 1,
     isVisible: true,
   },
 ];
@@ -761,8 +601,6 @@ export class MediaService {
     const map = new Map(rows.map((r) => [r.key, r.value]));
     return {
       heroBannerUrl: map.get('website_hero_banner_url') ?? '',
-      subscriptionBannerUrl: map.get('website_subscription_banner_url') ?? '',
-      byosBannerUrl: map.get('website_byos_banner_url') ?? '',
       homepageStoryImageUrl: map.get('website_homepage_story_image_url') ?? '',
     };
   }
@@ -770,16 +608,12 @@ export class MediaService {
   async updateWebsiteBanners(
     payload: Partial<{
       heroBannerUrl: string;
-      subscriptionBannerUrl: string;
-      byosBannerUrl: string;
       homepageStoryImageUrl: string;
     }>,
     adminUserId: string,
   ) {
     const pairs: Array<[string, string | undefined]> = [
       ['website_hero_banner_url', payload.heroBannerUrl],
-      ['website_subscription_banner_url', payload.subscriptionBannerUrl],
-      ['website_byos_banner_url', payload.byosBannerUrl],
       ['website_homepage_story_image_url', payload.homepageStoryImageUrl],
     ];
 
@@ -827,10 +661,10 @@ export class MediaService {
       const imagePath = String(obj.imagePath ?? '').trim();
       const headline = String(obj.headline ?? '').trim();
       if (!imagePath || !headline) return;
-      const rawAction = String(obj.actionType ?? 'orderSalads').trim();
+      const rawAction = String(obj.actionType ?? 'shopNaturalProducts').trim();
       const actionType: HeroBannerActionType = validActions.has(rawAction)
         ? (rawAction as HeroBannerActionType)
-        : 'orderSalads';
+        : 'shopNaturalProducts';
       const orderNum = Number(obj.displayOrder);
       normalized.push({
         id:
@@ -1007,309 +841,39 @@ export class MediaService {
     return structuredClone(fallback);
   }
 
-  private resolveCategoryDivision(
-    code: string,
-    divisionMap: Record<string, string>,
-  ): 'FRESH_FOOD' | 'NATURAL_PRODUCTS' {
-    const upper = code.trim().toUpperCase();
-    const mapped = divisionMap[upper];
-    if (mapped === 'FRESH_FOOD' || mapped === 'NATURAL_PRODUCTS') {
-      return mapped;
-    }
-    const pantryCodes = new Set([
-      'VINEGAR',
-      'SPICES',
-      'SAUCE',
-      'OIL',
-      'DRESSINGS',
-      'SPICES_ROOTS',
-      'PANTRY',
-      'PANTRY_STORE',
-      'NATURAL_PRODUCTS',
-    ]);
-    return pantryCodes.has(upper) ? 'NATURAL_PRODUCTS' : 'FRESH_FOOD';
-  }
-
-  private destinationForCategoryCode(code: string): string {
-    const upper = code.trim().toUpperCase();
-    if (upper === 'SALADS') return 'freshFoodSalads';
-    if (upper === 'BEVERAGES') return 'freshFoodBeverages';
-    if (upper === 'SANDWICHES') return 'freshFoodSandwiches';
-    if (upper === 'BYOS' || upper === 'BUILD_YOUR_OWN_SALAD') {
-      return 'buildYourOwnSalad';
-    }
-    return 'freshFoodCategory';
-  }
-
-  private async reconcileFavoritesWithCategories(
-    rawFavorites: Record<string, unknown>,
-  ) {
-    const [allCategories, divSetting] = await Promise.all([
-      this.prisma.category.findMany({
-        orderBy: [{ displayOrder: 'asc' }, { name: 'asc' }],
-        select: {
-          id: true,
-          code: true,
-          name: true,
-          imageUrl: true,
-          isActive: true,
-          displayOrder: true,
-        },
-      }),
-      this.prisma.platformSetting.findUnique({
-        where: { key: 'catalog_category_divisions' },
-      }),
-    ]);
-
-    let divisionMap: Record<string, string> = {};
-    if (divSetting?.value) {
-      try {
-        divisionMap = JSON.parse(divSetting.value) as Record<string, string>;
-      } catch {
-        divisionMap = {};
-      }
-    }
-
-    const byId = new Map(allCategories.map((c) => [c.id, c]));
-    const byCode = new Map(
-      allCategories.map((c) => [c.code.trim().toUpperCase(), c]),
-    );
-
-    const rawCards = Array.isArray(rawFavorites.categories)
-      ? (rawFavorites.categories as Array<Record<string, unknown>>)
-      : [];
-
-    const reconciledCards: Array<Record<string, unknown>> = [];
-    const seenKeys = new Set<string>();
-
-    for (let idx = 0; idx < rawCards.length; idx++) {
-      const card = rawCards[idx];
-      const codeUpper = String(card.code ?? '').trim().toUpperCase();
-      const dest = String(card.destination ?? '').trim();
-      const isByos =
-        codeUpper === 'BYOS' ||
-        codeUpper === 'BUILD_YOUR_OWN_SALAD' ||
-        dest === 'buildYourOwnSalad';
-
-      if (isByos) {
-        if (seenKeys.has('BYOS')) continue;
-        seenKeys.add('BYOS');
-        reconciledCards.push({
-          id: String(card.id ?? 'web-fav-byos'),
-          code: 'BYOS',
-          title: String(card.title ?? 'Build Your Own Salad'),
-          imagePath: String(
-            card.imagePath ?? 'assets/images/categories/byos.jpg',
-          ),
-          destination: 'buildYourOwnSalad',
-          displayOrder: Number(card.displayOrder ?? idx + 1),
-          isVisible: card.isVisible !== false,
-        });
-        continue;
-      }
-
-      const catId = card.categoryId ? String(card.categoryId).trim() : '';
-      const liveCat =
-        (catId ? byId.get(catId) : undefined) ?? byCode.get(codeUpper);
-
-      // Deleted or inactive categories must never appear
-      if (!liveCat || !liveCat.isActive) {
-        continue;
-      }
-
-      const div = this.resolveCategoryDivision(liveCat.code, divisionMap);
-      if (div !== 'FRESH_FOOD') {
-        continue;
-      }
-
-      if (seenKeys.has(liveCat.id)) continue;
-      seenKeys.add(liveCat.id);
-
-      const storedImg = String(card.imagePath ?? '').trim();
-      const effectiveImg = storedImg || (liveCat.imageUrl ?? '').trim();
-
-      reconciledCards.push({
-        id: String(card.id ?? `web-fav-${liveCat.code.toLowerCase()}`),
-        categoryId: liveCat.id,
-        code: liveCat.code,
-        title: liveCat.name,
-        imagePath: effectiveImg,
-        destination: this.destinationForCategoryCode(liveCat.code),
-        displayOrder: Number(card.displayOrder ?? idx + 1),
-        isVisible: card.isVisible !== false,
-      });
-    }
-
-    reconciledCards.sort(
-      (a, b) => Number(a.displayOrder ?? 999) - Number(b.displayOrder ?? 999),
-    );
-
-    return {
-      ...rawFavorites,
-      categories: reconciledCards,
-    };
-  }
-
   async getWebsiteSections() {
-    const keys = [
-      WEBSITE_FAVORITES_KEY,
-      WEBSITE_SUBSCRIPTION_BANNER_KEY,
-      WEBSITE_HOT_PICKS_KEY,
-      WEBSITE_NATURAL_PRODUCTS_KEY,
-    ];
-    const rows = await this.prisma.platformSetting.findMany({
-      where: { key: { in: keys } },
+    const row = await this.prisma.platformSetting.findUnique({
+      where: { key: WEBSITE_NATURAL_PRODUCTS_KEY },
     });
-    const map = new Map(rows.map((r) => [r.key, r.value]));
-
-    const rawFavorites = this.parseJsonSetting(
-      map.get(WEBSITE_FAVORITES_KEY),
-      DEFAULT_WEBSITE_FAVORITES,
-    );
-    const subscriptionBanner = this.parseJsonSetting(
-      map.get(WEBSITE_SUBSCRIPTION_BANNER_KEY),
-      DEFAULT_SUBSCRIPTION_BANNER,
-    );
-    const hotPicks = this.parseJsonSetting(
-      map.get(WEBSITE_HOT_PICKS_KEY),
-      DEFAULT_HOT_PICKS_SECTION,
-    );
     const naturalProducts = this.parseJsonSetting(
-      map.get(WEBSITE_NATURAL_PRODUCTS_KEY),
+      row?.value,
       DEFAULT_NATURAL_PRODUCTS_SECTION,
     );
 
-    const missing: Array<[string, unknown, string]> = [];
-    if (!map.has(WEBSITE_FAVORITES_KEY)) {
-      missing.push([
-        WEBSITE_FAVORITES_KEY,
-        rawFavorites,
-        'Website Choose Your Favorites section configuration',
-      ]);
-    }
-    if (!map.has(WEBSITE_SUBSCRIPTION_BANNER_KEY)) {
-      missing.push([
-        WEBSITE_SUBSCRIPTION_BANNER_KEY,
-        subscriptionBanner,
-        'Website Subscription Banner configuration',
-      ]);
-    }
-    if (!map.has(WEBSITE_HOT_PICKS_KEY)) {
-      missing.push([
-        WEBSITE_HOT_PICKS_KEY,
-        hotPicks,
-        'Website Hot Picks section configuration',
-      ]);
-    }
-    if (!map.has(WEBSITE_NATURAL_PRODUCTS_KEY)) {
-      missing.push([
-        WEBSITE_NATURAL_PRODUCTS_KEY,
-        naturalProducts,
-        'Website Popular Natural Products section configuration',
-      ]);
+    if (!row) {
+      await this.prisma.platformSetting.upsert({
+        where: { key: WEBSITE_NATURAL_PRODUCTS_KEY },
+        update: {},
+        create: {
+          key: WEBSITE_NATURAL_PRODUCTS_KEY,
+          value: JSON.stringify(naturalProducts),
+          description: 'Website Popular Natural Products section configuration',
+        },
+      });
     }
 
-    if (missing.length > 0) {
-      await this.prisma.$transaction(
-        missing.map(([key, val, description]) =>
-          this.prisma.platformSetting.upsert({
-            where: { key },
-            update: {},
-            create: { key, value: JSON.stringify(val), description },
-          }),
-        ),
-      );
-    }
-
-    const favorites = await this.reconcileFavoritesWithCategories(
-      rawFavorites as unknown as Record<string, unknown>,
-    );
-
-    return { favorites, subscriptionBanner, hotPicks, naturalProducts };
+    return { naturalProducts };
   }
 
   async updateWebsiteSections(
     payload: {
-      favorites?: Record<string, unknown>;
-      subscriptionBanner?: Record<string, unknown>;
-      hotPicks?: Record<string, unknown>;
       naturalProducts?: Record<string, unknown>;
     },
     adminUserId: string,
   ) {
     const current = await this.getWebsiteSections();
     const updates: Array<[string, unknown, string]> = [];
-    const categoryImageSyncs: Array<{ id: string; imageUrl: string }> = [];
 
-    if (payload.favorites) {
-      const nextFav: Record<string, unknown> = {
-        ...current.favorites,
-        ...payload.favorites,
-      };
-      if (Array.isArray(payload.favorites.categories)) {
-        const allCats = await this.prisma.category.findMany({
-          select: { id: true, code: true },
-        });
-        const byId = new Map(allCats.map((c) => [c.id, c]));
-        const byCode = new Map(
-          allCats.map((c) => [c.code.trim().toUpperCase(), c]),
-        );
-
-        nextFav.categories = (
-          payload.favorites.categories as Array<Record<string, unknown>>
-        ).map((card, idx) => {
-          const codeUpper = String(card.code ?? '').trim().toUpperCase();
-          const dest = String(card.destination ?? '').trim();
-          const isByos =
-            codeUpper === 'BYOS' ||
-            codeUpper === 'BUILD_YOUR_OWN_SALAD' ||
-            dest === 'buildYourOwnSalad';
-          if (isByos) {
-            return {
-              ...card,
-              code: 'BYOS',
-              destination: 'buildYourOwnSalad',
-              displayOrder: Number(card.displayOrder ?? idx + 1),
-            };
-          }
-          const rawCatId = card.categoryId ? String(card.categoryId).trim() : '';
-          const liveCat =
-            (rawCatId ? byId.get(rawCatId) : undefined) ?? byCode.get(codeUpper);
-          const imgPath = String(card.imagePath ?? '').trim();
-          if (liveCat && imgPath) {
-            categoryImageSyncs.push({ id: liveCat.id, imageUrl: imgPath });
-          }
-          return {
-            ...card,
-            ...(liveCat ? { categoryId: liveCat.id, code: liveCat.code } : {}),
-            destination: this.destinationForCategoryCode(
-              liveCat?.code ?? codeUpper,
-            ),
-            displayOrder: Number(card.displayOrder ?? idx + 1),
-          };
-        });
-      }
-
-      updates.push([
-        WEBSITE_FAVORITES_KEY,
-        nextFav,
-        'Website Choose Your Favorites section configuration',
-      ]);
-    }
-    if (payload.subscriptionBanner) {
-      updates.push([
-        WEBSITE_SUBSCRIPTION_BANNER_KEY,
-        { ...current.subscriptionBanner, ...payload.subscriptionBanner },
-        'Website Subscription Banner configuration',
-      ]);
-    }
-    if (payload.hotPicks) {
-      updates.push([
-        WEBSITE_HOT_PICKS_KEY,
-        { ...current.hotPicks, ...payload.hotPicks },
-        'Website Hot Picks section configuration',
-      ]);
-    }
     if (payload.naturalProducts) {
       updates.push([
         WEBSITE_NATURAL_PRODUCTS_KEY,
@@ -1324,12 +888,6 @@ export class MediaService {
           where: { key },
           update: { value: JSON.stringify(val) },
           create: { key, value: JSON.stringify(val), description },
-        });
-      }
-      for (const sync of categoryImageSyncs) {
-        await tx.category.update({
-          where: { id: sync.id },
-          data: { imageUrl: sync.imageUrl },
         });
       }
       await tx.auditLog.create({

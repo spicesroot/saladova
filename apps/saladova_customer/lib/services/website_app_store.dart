@@ -564,32 +564,12 @@ class WebsiteAppStore extends ChangeNotifier with WidgetsBindingObserver {
         try {
           final sections = await apiClient.getWebsiteSections();
           if (seq != _catalogSyncSeq) return;
-          if (sections['favorites'] is Map<String, dynamic>) {
-            _favoritesConfig = WebsiteFavoritesSectionConfig.fromJson(
-              sections['favorites'] as Map<String, dynamic>,
-            );
-            _hasSyncedSections = true;
-          }
-          if (sections['subscriptionBanner'] is Map<String, dynamic>) {
-            final card = WebsiteCampaignCardConfig.fromJson(
-              sections['subscriptionBanner'] as Map<String, dynamic>,
-            );
-            _subscriptionBannerConfig = WebsiteCampaignCardsSectionConfig(
-              cards: [card],
-              isVisible: card.isVisible,
-              displayOrder: card.displayOrder,
-            );
-          }
-          if (sections['hotPicks'] is Map<String, dynamic>) {
-            _hotPicksConfig = WebsiteHotPicksSectionConfig.fromJson(
-              sections['hotPicks'] as Map<String, dynamic>,
-            );
-          }
           if (sections['naturalProducts'] is Map<String, dynamic>) {
             _naturalProductsConfig =
                 WebsiteNaturalProductsSectionConfig.fromJson(
               sections['naturalProducts'] as Map<String, dynamic>,
             );
+            _hasSyncedSections = true;
           }
         } catch (_) {}
       }(),

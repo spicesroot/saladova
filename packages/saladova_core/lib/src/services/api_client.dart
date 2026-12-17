@@ -439,32 +439,6 @@ class SaladovaApiClient {
     return (json['data'] as Map<String, dynamic>?) ?? {};
   }
 
-  // Admin Subscriptions
-  Future<Map<String, dynamic>> getAdminSubscriptionDashboard() async {
-    final res = await http.get(Uri.parse('$baseUrl/admin/subscriptions/dashboard'), headers: _headers);
-    final json = jsonDecode(res.body);
-    return json['data'] as Map<String, dynamic>;
-  }
-
-  Future<List<dynamic>> getAdminSubscriptions({String? status, String? search}) async {
-    final query = <String, String>{};
-    if (status != null) query['status'] = status;
-    if (search != null) query['search'] = search;
-    final uri = Uri.parse('$baseUrl/admin/subscriptions').replace(queryParameters: query.isEmpty ? null : query);
-    final res = await http.get(uri, headers: _headers);
-    final json = jsonDecode(res.body);
-    return (json['data'] as List<dynamic>?) ?? [];
-  }
-
-  Future<Map<String, dynamic>> activateAdminSubscription(String subscriptionId) async {
-    final res = await http.patch(
-      Uri.parse('$baseUrl/admin/subscriptions/$subscriptionId/activate'),
-      headers: _headers,
-      body: jsonEncode({}),
-    );
-    return jsonDecode(res.body) as Map<String, dynamic>;
-  }
-
   // Orders
   Future<Map<String, dynamic>> createOrder(Map<String, dynamic> payload) async {
     return _authorizedRequest(
@@ -541,49 +515,6 @@ class SaladovaApiClient {
   Future<Map<String, dynamic>> updateAdminOrderStatus(String orderId, String status, {String? notes}) async {
     final res = await http.patch(
       Uri.parse('$baseUrl/admin/orders/$orderId/status'),
-      headers: _headers,
-      body: jsonEncode({'status': status, if (notes != null) 'notes': notes}),
-    );
-    return jsonDecode(res.body) as Map<String, dynamic>;
-  }
-
-  // Kitchen Operations
-  Future<Map<String, dynamic>> getAdminKitchenDashboard() async {
-    final res = await http.get(Uri.parse('$baseUrl/admin/operations/kitchen/dashboard'), headers: _headers);
-    return jsonDecode(res.body) as Map<String, dynamic>;
-  }
-
-  Future<Map<String, dynamic>> getAdminKitchenQueue({String? date, String? slotId, String? status}) async {
-    final query = <String, String>{};
-    if (date != null) query['date'] = date;
-    if (slotId != null) query['slotId'] = slotId;
-    if (status != null) query['status'] = status;
-    final uri = Uri.parse('$baseUrl/admin/operations/kitchen/queue').replace(queryParameters: query.isEmpty ? null : query);
-    final res = await http.get(uri, headers: _headers);
-    return jsonDecode(res.body) as Map<String, dynamic>;
-  }
-
-  Future<Map<String, dynamic>> generateAdminKitchenBatch(String deliveryDate, String deliverySlotId) async {
-    final res = await http.post(
-      Uri.parse('$baseUrl/admin/operations/kitchen/batches/generate'),
-      headers: _headers,
-      body: jsonEncode({'deliveryDate': deliveryDate, 'deliverySlotId': deliverySlotId}),
-    );
-    return jsonDecode(res.body) as Map<String, dynamic>;
-  }
-
-  Future<List<dynamic>> getAdminKitchenBatches({String? date}) async {
-    final query = <String, String>{};
-    if (date != null) query['date'] = date;
-    final uri = Uri.parse('$baseUrl/admin/operations/kitchen/batches').replace(queryParameters: query.isEmpty ? null : query);
-    final res = await http.get(uri, headers: _headers);
-    final json = jsonDecode(res.body);
-    return (json['data'] as List<dynamic>?) ?? [];
-  }
-
-  Future<Map<String, dynamic>> updateAdminBatchStatus(String batchId, String status, {String? notes}) async {
-    final res = await http.patch(
-      Uri.parse('$baseUrl/admin/operations/kitchen/batches/$batchId/status'),
       headers: _headers,
       body: jsonEncode({'status': status, if (notes != null) 'notes': notes}),
     );

@@ -83,42 +83,6 @@ class WebsiteHeroBanners {
     WebsiteHeroBannerItem(
       id: 'web-banner-1',
       slotKey: 'website.hero.banner_1',
-      imagePath: 'assets/images/website/banner1.jpg', // 2000x1333 (3:2)
-      imageAlignment: Alignment.center,
-      eyebrow: 'FRESH SALADS & NUTRIENT BOWLS',
-      headline: 'EAT FRESH.\nLIVE BOLD.',
-      subline: 'Superfood salads & nutrient-dense bowls crafted daily.',
-      ctaLabel: 'Order Salads',
-      actionType: WebsiteHeroActionType.orderSalads,
-      displayOrder: 1,
-    ),
-    WebsiteHeroBannerItem(
-      id: 'web-banner-2',
-      slotKey: 'website.hero.banner_2',
-      imagePath: 'assets/images/website/banner2.jpg', // 2000x1121 (~16:9)
-      imageAlignment: Alignment(0.18, 0.0),
-      eyebrow: 'ORGANIC HYDRO-FRESH GREENS',
-      headline: 'HYDRO-FRESH\nGREENS.',
-      subline: '100% whole organic leaves harvested for everyday wellness.',
-      ctaLabel: 'Explore Salads',
-      actionType: WebsiteHeroActionType.orderSalads,
-      displayOrder: 2,
-    ),
-    WebsiteHeroBannerItem(
-      id: 'web-banner-3',
-      slotKey: 'website.hero.banner_3',
-      imagePath: 'assets/images/website/banner3.jpg', // 2000x1000 (2:1)
-      imageAlignment: Alignment(0.15, 0.35),
-      eyebrow: 'FRESH HERBAL ELIXIRS',
-      headline: 'COLD-PRESSED\n& CLEAN.',
-      subline: 'Fresh herbal elixirs, green smoothies & whole-food fuel.',
-      ctaLabel: 'Order Beverages',
-      actionType: WebsiteHeroActionType.orderBeverages,
-      displayOrder: 3,
-    ),
-    WebsiteHeroBannerItem(
-      id: 'web-banner-4',
-      slotKey: 'website.hero.banner_4',
       imagePath: 'assets/images/website/banner4.jpg', // 2000x1335 (3:2)
       imageAlignment: Alignment.center,
       eyebrow: 'PURE & ARTISANAL PANTRY',
@@ -126,7 +90,7 @@ class WebsiteHeroBanners {
       subline: 'Cold-pressed oils, craft vinegars & pure natural pantry staples.',
       ctaLabel: 'Shop Natural',
       actionType: WebsiteHeroActionType.shopNaturalProducts,
-      displayOrder: 4,
+      displayOrder: 1,
     ),
   ];
 
@@ -175,7 +139,7 @@ class WebsiteHeroBanners {
       eyebrow: 'FROM OUR PARENT BRAND: SPICES ROOTS',
       headline: 'FROM SOIL\nTO SPOON.',
       subline: 'Single-origin living vinegars and artisanal natural pantry.',
-      ctaLabel: 'Shop Natural Products',
+      ctaLabel: 'Shop Natural',
       actionType: WebsiteHeroActionType.shopNaturalProducts,
       displayOrder: 4,
     ),

@@ -26,15 +26,12 @@ import 'widgets/hot_picks_product_card.dart';
 import 'widgets/natural_product_card.dart';
 import 'widgets/saladova_floating_cart_bar.dart';
 import 'widgets/saladova_shared_header.dart';
-import 'widgets/web/website_campaign_cards_section.dart';
 import 'widgets/web/website_cart_drawer.dart';
-import 'widgets/web/website_favorites_section.dart';
 import 'widgets/web/website_floating_dock.dart';
 import 'widgets/web/website_global_footer.dart';
 import 'widgets/web/website_header.dart';
 import 'widgets/web/website_hero_carousel.dart';
 import 'widgets/web/website_homepage_brand_signature.dart';
-import 'widgets/web/website_hot_picks_section.dart';
 import 'widgets/web/website_natural_products_showcase.dart';
 import 'widgets/web/website_page_shell.dart';
 import 'widgets/web/website_promotional_banner.dart';
@@ -1953,78 +1950,6 @@ class _MainLayoutScreenState extends State<MainLayoutScreen>
             ),
 
           if (kIsWeb) ...[
-            // Website-only centered Full-Screen Favorites showcase
-            ListenableBuilder(
-              listenable: WebsiteAppStore.instance,
-              builder: (ctx, _) => WebsiteFavoritesSection(
-                key: _saladsForYouKey,
-                config: WebsiteAppStore.instance.favoritesConfig,
-                hasLiveSync: WebsiteAppStore.instance.hasSyncedSections,
-                onSelectFreshFoodCategory: (catCode) {
-                  final upper = catCode.trim().toUpperCase();
-                  switch (upper) {
-                    case 'SALADS':
-                      Navigator.of(ctx).pushNamed('/salads');
-                      break;
-                    case 'BEVERAGES':
-                      Navigator.of(ctx).pushNamed('/beverages');
-                      break;
-                    case 'SANDWICHES':
-                      Navigator.of(ctx).pushNamed('/sandwiches');
-                      break;
-                    default:
-                      Navigator.of(ctx).pushNamed(
-                        '/catalog/${Uri.encodeComponent(upper.toLowerCase())}',
-                      );
-                      break;
-                  }
-                },
-                onSelectByos: () =>
-                    Navigator.of(ctx).pushNamed('/build-your-own-salad'),
-              ),
-            ),
-
-            // Website-only combined two-card Subscription & Build Your Own Salad showcase
-            ListenableBuilder(
-              listenable: WebsiteAppStore.instance,
-              builder: (ctx, _) => WebsiteCampaignCardsSection(
-                key: _subscriptionsSectionKey,
-                config: WebsiteAppStore.instance.subscriptionBannerConfig,
-                onNavigateRoute: (routeName) {
-                  Navigator.of(ctx).pushNamed(routeName);
-                },
-              ),
-            ),
-
-            // Website-only Spacious Hot Picks Showcase
-            ListenableBuilder(
-              listenable: WebsiteAppStore.instance,
-              builder: (ctx, _) {
-                final store = WebsiteAppStore.instance;
-                return WebsiteHotPicksSection(
-                  key: _quickPicksKey,
-                  config: store.hotPicksConfig,
-                  products: store.quickPickSalads,
-                  onAddToCart: (p, qty) {
-                    store.addProductToCart(p, qty);
-                  },
-                  onOpenDetail: (p) => Navigator.of(ctx).pushNamed(
-                    '/products/${WebsiteAppStore.productSlugFor(p)}',
-                  ),
-                  isProductSaved: store.isProductSaved,
-                  onToggleSave: (p) {
-                    if (!store.isAuthenticated) {
-                      Navigator.of(ctx).pushNamed('/login');
-                    } else {
-                      store.toggleSavedProduct(p);
-                    }
-                  },
-                  onExploreAllSalads: () =>
-                      Navigator.of(ctx).pushNamed('/salads'),
-                );
-              },
-            ),
-
             // Website-only Spacious Popular Natural Products Showcase (Categories + Pantry Grid)
             DynamicVisibilityWrapper(
               key: _naturalProductsSectionKey,

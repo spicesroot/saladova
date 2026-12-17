@@ -99,28 +99,14 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Slide 1 (banner1.jpg) full width edge-to-edge
+      // Slide 1 full width edge-to-edge (Natural Products default hero)
       final carouselBox = tester.renderObject<RenderBox>(find.byType(WebsiteHeroCarousel));
       expect(carouselBox.size.width, equals(size.width));
-      expect(find.text('EAT FRESH.\nLIVE BOLD.'), findsOneWidget);
-      expect(find.text('Order Salads'), findsOneWidget);
+      expect(find.text('100% PURE &\nARTISANAL.'), findsOneWidget);
+      expect(find.text('Shop Natural'), findsOneWidget);
 
-      if (size.width >= 640) {
-        await tester.tap(find.byIcon(Icons.arrow_forward_rounded).last);
-        await tester.pumpAndSettle();
-        expect(find.text('HYDRO-FRESH\nGREENS.'), findsOneWidget);
-
-        await tester.tap(find.byIcon(Icons.arrow_forward_rounded).last);
-        await tester.pumpAndSettle();
-        expect(find.text('COLD-PRESSED\n& CLEAN.'), findsOneWidget);
-
-        await tester.tap(find.byIcon(Icons.arrow_forward_rounded).last);
-        await tester.pumpAndSettle();
-        expect(find.text('100% PURE &\nARTISANAL.'), findsOneWidget);
-
-        await tester.tap(find.text('Shop Natural'));
-        expect(triggeredAction, WebsiteHeroActionType.shopNaturalProducts);
-      }
+      await tester.tap(find.text('Shop Natural'));
+      expect(triggeredAction, WebsiteHeroActionType.shopNaturalProducts);
     }
   });
 }

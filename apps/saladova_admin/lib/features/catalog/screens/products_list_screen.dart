@@ -7,7 +7,6 @@ import '../../../core/design/admin_design_system.dart';
 import '../../../core/widgets/admin_state_widgets.dart';
 import '../catalog_helpers.dart';
 import '../widgets/catalog_category_dialog.dart';
-import '../widgets/fresh_menu_category_management_panel.dart';
 
 class ProductsListScreen extends StatefulWidget {
   final AdminSessionController session;
@@ -727,44 +726,6 @@ class _ProductsListScreenState extends State<ProductsListScreen> {
           ],
         ),
         const SizedBox(height: 16),
-        if (division == kDivisionFreshMenu) ...[
-          Wrap(
-            spacing: 12,
-            runSpacing: 10,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              SegmentedButton<bool>(
-                segments: const [
-                  ButtonSegment<bool>(
-                    value: false,
-                    icon: Icon(Icons.category_outlined, size: 17),
-                    label: Text('Fresh Menu Categories'),
-                  ),
-                  ButtonSegment<bool>(
-                    value: true,
-                    icon: Icon(Icons.tune_rounded, size: 17),
-                    label: Text('Category Management'),
-                  ),
-                ],
-                selected: {_showCategoryManagement},
-                onSelectionChanged: (s) {
-                  setState(() => _showCategoryManagement = s.first);
-                  _syncUrl();
-                },
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-        ],
-        if (division == kDivisionFreshMenu && _showCategoryManagement)
-          Expanded(
-            child: FreshMenuCategoryManagementPanel(
-              session: widget.session,
-              freshMenuCategories: sectionCats,
-              onSaved: _loadCategories,
-            ),
-          )
-        else ...[
         AdminSurfaceCard(
           padding: const EdgeInsets.all(14),
           child: Wrap(
@@ -908,7 +869,6 @@ class _ProductsListScreenState extends State<ProductsListScreen> {
                       ),
                     ),
         ),
-        ],
       ],
     );
   }

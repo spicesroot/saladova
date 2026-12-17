@@ -631,83 +631,8 @@ class AdminApiClient {
   }
 
   // -------------------------------------------------------------
-  // KITCHEN, INVENTORY, PROCUREMENT & DELIVERY
+  // INVENTORY, PROCUREMENT & SHIPPING
   // -------------------------------------------------------------
-
-  Future<Map<String, dynamic>> getKitchenQueue({String? date, String? slotId}) async {
-    final query = <String, String>{};
-    if (date != null) query['date'] = date;
-    if (slotId != null) query['slotId'] = slotId;
-    final json = await _authorizedGet('/admin/operations/kitchen/queue', query: query);
-    return (json['data'] as Map<String, dynamic>?) ?? json;
-  }
-
-  Future<List<dynamic>> getKitchenBatches({
-    String? date,
-    String? slotId,
-    String? status,
-  }) async {
-    final query = <String, String>{};
-    if (date != null && date.trim().isNotEmpty) query['date'] = date.trim();
-    if (slotId != null && slotId.trim().isNotEmpty) query['slotId'] = slotId.trim();
-    if (status != null && status.trim().isNotEmpty) query['status'] = status.trim();
-    final json = await _authorizedGet('/admin/operations/kitchen/batches', query: query);
-    return (json['data'] as List<dynamic>?) ?? [];
-  }
-
-  Future<Map<String, dynamic>> getKitchenBatchById(String batchId) async {
-    final json = await _authorizedGet('/admin/operations/kitchen/batches/$batchId');
-    return (json['data'] as Map<String, dynamic>?) ?? {};
-  }
-
-  Future<Map<String, dynamic>> getDailyPrepSheet({
-    String? date,
-    String? slotId,
-  }) async {
-    final query = <String, String>{};
-    if (date != null && date.trim().isNotEmpty) query['date'] = date.trim();
-    if (slotId != null && slotId.trim().isNotEmpty) query['slotId'] = slotId.trim();
-    final json = await _authorizedGet('/admin/operations/kitchen/prep-sheet', query: query);
-    return (json['data'] as Map<String, dynamic>?) ?? {};
-  }
-
-  Future<List<dynamic>> getDeliverySlots() async {
-    final json = await _authorizedGet('/delivery/slots');
-    return (json['data'] as List<dynamic>?) ?? [];
-  }
-
-  Future<Map<String, dynamic>> generateKitchenBatch(
-    String deliveryDate,
-    String deliverySlotId,
-  ) {
-    return _authorizedRequest(
-      () => _http.post(
-        Uri.parse('$baseUrl/admin/operations/kitchen/batches/generate'),
-        headers: _authHeaders,
-        body: jsonEncode({
-          'deliveryDate': deliveryDate,
-          'deliverySlotId': deliverySlotId,
-        }),
-      ),
-    );
-  }
-
-  Future<Map<String, dynamic>> updateBatchStatus(
-    String batchId,
-    String status, {
-    String? notes,
-  }) {
-    return _authorizedRequest(
-      () => _http.patch(
-        Uri.parse('$baseUrl/admin/operations/kitchen/batches/$batchId/status'),
-        headers: _authHeaders,
-        body: jsonEncode({
-          'status': status,
-          if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
-        }),
-      ),
-    );
-  }
 
   Future<List<dynamic>> getInventoryItems({
     String? division,
